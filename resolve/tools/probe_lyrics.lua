@@ -2,6 +2,15 @@
 -- Changes nothing in the project.
 -- Place: %APPDATA%\Blackmagic Design\DaVinci Resolve\Support\Fusion\Scripts\Edit\
 -- Start: Workspace -> Scripts -> probe_lyrics. Output: Workspace -> Console (Lua) and %TEMP%\wx_probe_lyrics.txt
+--
+-- Results with Resolve Studio 21.2.1.7 on Windows, 29.97 fps, timeline start 1080000, song of 8043 frames:
+--   clip           GetStart GetDuration GetLeftOffset SourceStartFrame SourceEndFrame SourceStartTime SourceEndTime
+--   unchanged      1080000  8043        0             0                8043           0               268.3681
+--   10 s trimmed   1089303  7740        303           303              8043           10.1101         268.3681
+--   split, part 1  1098000  1800        0             0                1800           0               60.06
+--   split, part 2  1100118  6243        1800          1800             8043           60.06           268.3681
+--   speed 110 %    1107000  7312        0             0                8043           0               268.3714366667
+--   GetProperty has no speed key. GetClipProperty("File Path") returns the path with Ü and ç intact.
 
 local resolve = Resolve()
 local pm = resolve:GetProjectManager()

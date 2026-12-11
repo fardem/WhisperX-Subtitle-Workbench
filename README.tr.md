@@ -2,7 +2,7 @@
 
 [English](README.md) · [Deutsch](README.de.md) · **Türkçe**
 
-**Sürüm 0.8.1** · [Değişiklikler](CHANGELOG.md)
+**Sürüm 0.9.0** · [Değişiklikler](CHANGELOG.md)
 
 **Konuşmalardan altyazı** (WhisperX), **şarkıya göre hizalanmış şarkı sözleri** (MMS_FA) ve **transkriptlerin kelime kelime karşılaştırılması** için bir Windows programı. Buna bir **DaVinci Resolve eklentisi** de dahildir. Arayüz Türkçe, İngilizce ve Almanca olarak kullanılabilir.
 
@@ -45,7 +45,7 @@ Video veya ses dosyalarını pencereye sürüklersiniz, Workbench `.srt` altyaz�
   - **Ham:** WhisperX bölümleri değiştirilmeden – yalnızca gerçek bir duraklamada bölünür.
 - **Duraklamalar, DaVinci Resolve için titremesiz** (*Ayarlar → Altyazılar → Duraklamalar → Flickerfree*): yalnızca duraklamanın uzunluğu önemlidir. Ayarlanan sınıra kadar (örn. 2 saniye) bir bölüm, bir sonraki başlayana kadar ekranda kalır; DaVinci'nin altyazı izi arada hiç boş an göstermez. Daha uzun, gerçek bir duraklamadan (alkış, müzik) sonra kısa bir tutma süresi kadar kalır, sonra ekran boş olur. Başlangıçlar tam kalır. Cümle cümle, Kelime kelime ve Ham için geçerlidir; şarkı sözlerinde *Sonraki şarkı satırına mesafe* değerini 0 yapın.
 - **Dosya başına dil:** dil her dosya için algılanır ya da siz belirlersiniz. Her dilin kendi prompt'u, dolgu kelimeleri, sarkan kelimeleri, değiştirmeleri ve isteğe bağlı olarak kendi modeli vardır (örn. Türkçe ince ayarlı bir model). Kendi modelin ayrı bir hassasiyeti (örn. `bfloat16`) olabilir ve prompt ile daha kötü tanıyorsa prompt olmadan çalışabilir. *Özel modeli kullan* işaretini kaldırarak modeli, yolunu silmeden kapatabilirsiniz.
-- **Şarkı sözü modu:** `sarki.mp3` dosyasının yanına `sarki.lyric.txt` koyarsanız şarkı metninin her satırı sese göre zamanlanır. Bu, zorlamalı hizalama (MMS_FA + uroman) ile çalışır ve her dilde işler. Uzun bir kayıt ekran kartı belleğine sığmazsa Workbench onu 30 saniyelik bölümler halinde hesaplar.
+- **Şarkı sözü modu:** `sarki.mp3` dosyasının yanına `sarki.lyric.txt` koyarsanız şarkı metninin her satırı sese göre zamanlanır. Bu, zorlamalı hizalama (MMS_FA + uroman) ile çalışır ve her dilde işler. Uzun bir kayıt ekran kartı belleğine sığmazsa Workbench onu 30 saniyelik bölümler halinde hesaplar. *Kelime kelime* modunda söylenen her kelime ayrı bir altyazıdır ve satırındaki sonraki kelime başlayana kadar ekranda kalır. DaVinci Resolve'da eklenti şarkı sözü dosyasını şarkının kaynak dosyasının yanında bulur (bkz. [Zaman çizelgesinden şarkı sözleri](#zaman-çizelgesinden-şarkı-sözleri)).
 - **JSON → SRT:** WhisperX sonucunu saklayabilir ve altyazıları daha sonra saniyeler içinde farklı bir düzenle yeniden oluşturabilirsiniz.
 - **Boşluk kontrolü:** her transkripsiyondan sonra metin almamış, yüksek sesli ve insan sesine benzeyen yerleri, yani kaçırılmış konuşmayı bulur. Ayrıca her yere doğrudan atlamanızı sağlayan bir altyazı dosyası yazar.
 - **Skor kontrolü:** kelime zaman damgaları her kelimeye 0 ile 1 arasında bir skor verir – kelimenin kendi yerinde sese ne kadar iyi uyduğu. Bir eşiğin altındaki kelimeler (öneri 0,40) büyük olasılıkla yanlış tanınmış veya yanlış yerleştirilmiştir; kontrol bunları günlükte ve ayrı bir altyazı dosyasında listeler. Altyazıların kendisi değişmez.
@@ -306,7 +306,7 @@ Geçici dosyalar ve günlükler sormadan kaldırılır. `whisper_tool.ini` ve `w
 | Sürüklediğiniz … | Workbench'in yaptığı … | Sonuç |
 |---|---|---|
 | bir video/ses dosyası (`.mp4 .mkv .mp3 .wav .m4a …`) | WhisperX ile transkripsiyon | `<name>.srt` |
-| yanında `<name>.lyric.txt` olan bir medya dosyası | şarkı sözü hizalama (her satıra bir şarkı satırı, UTF-8) | `<name>.lyric.srt` |
+| yanında `<name>.lyric.txt` olan bir medya dosyası | şarkı sözü hizalama (her satıra bir şarkı satırı, UTF-8); her şarkı satırı için bir altyazı, *Kelime kelime* modunda her kelime için bir altyazı | `<name>.lyric.srt` |
 | bir WhisperX `.json` dosyası (“JSON'u sakla” ile kaydedilmiş) | yalnızca altyazıları yeniden oluşturur | `<name>.srt` |
 | bir klasör | içindeki tüm medya dosyaları | |
 | bir DaVinci Resolve işinin WAV dosyası – eklenti Workbench'i bununla başlatır | yazıya dökme, ardından **→ DaVinci'ye aktar** | altyazılar Resolve'da bir altyazı izinde |
@@ -395,6 +395,16 @@ Eklentideki **SRT içe aktar …** herhangi bir SRT'yi, örneğin bir çeviriyi,
 
 Eklenti beklerken Resolve kullanılabilir kalır. Yazıya dökülen aralıkta zaman çizelgesinde yapılan değişiklikler altyazıların artık uymamasına yol açabilir; zaman çizelgesinin sonu değiştiyse eklenti içe aktarmadan önce sorar. Her adım *Workspace → Console* altında kaydedilir (`[WhisperX]` ile başlayan satırlar); bu çıktı hata ararken yardımcı olur.
 
+### Zaman çizelgesinden şarkı sözleri
+
+Eklenti penceresinde **Mod** olarak **Şarkı sözü – satırlar** veya **Şarkı sözü – kelime kelime** seçin. Workbench o zaman yazıya dökmek yerine aralıktaki şarkıların sözlerini hizalar:
+
+- Eklenti aralıktaki ses kliplerini kaynak dosyalarıyla birlikte gönderir. Kaynak dosyasının yanında `<ad>.lyric.txt` bulunan klip sayılır, örneğin `D:\Muzik\Sarki.wav` ve `D:\Muzik\Sarki.lyric.txt`. Hiçbir şey seçmeniz gerekmez. Diğer klipler, örneğin konuşma, dışarıda kalır; devre dışı klipler ve devre dışı ses izleri de.
+- Workbench zaman çizelgesinin miksini değil, kaynak dosyanın tamamını hizalar. Bu yüzden kısaltılmış bir klip, parçalara bölünmüş bir klip ve In/Out doğru zamanları alır. Klibin veya aralığın dışındaki kelimeler dışarıda kalır.
+- Hızı değiştirilmiş bir klip (örneğin %110) dönüştürülür ve günlük onu belirtir. Speed ramp varsa zamanlar tutmaz.
+- *Karakter*, *Satır*, *Ses filtresi* ve *Flickerfree* gri görünür. *Ayarlar → Altyazılar → 3 · Şarkı sözleri* altındaki kurallar geçerlidir; *Şarkı sözü: satırı tut* INI'den gelir (`[Lyrics] line_hold`).
+- Aralıktaki hiçbir klibin şarkı sözü dosyası yoksa iş, kontrol edilen kaynak dosyaları listeleyen bir hatayla durur.
+
 ### Bilinen sınırlar
 
 - DaVinci Resolve **Studio** 21.1.2, 21.2.0.5 ve 21.2.0.6 ile Windows'ta test edildi. Resolve 21.1'in ücretsiz sürümü betiklerin dosya erişimini engeller; orada yalnızca *SRT içe aktar …* çalışır.
@@ -404,6 +414,7 @@ Eklenti beklerken Resolve kullanılabilir kalır. Yazıya dökülen aralıkta za
 - Medya havuzundaki öğe `resolve_temp\` içindeki SRT'yi gösterir; dosya son 10 aktarımın en eskisi olarak silindiğinde öğe çevrimdışıdır. Zaman çizelgesindeki altyazılar projenin bir parçasıdır.
 - `resolve/tools/probe_subtitles.lua`, yeni bir Resolve sürümünün SRT'yi nasıl yerleştirdiğini kontrol eder – bir Resolve güncellemesinden sonra çalıştırın.
 - `resolve/tools/probe_render.lua`, yeni bir Resolve sürümünün In – Out için hangi render ayarlarını kabul ettiğini kontrol eder – bir Resolve güncellemesinden sonra çalıştırın.
+- `resolve/tools/probe_lyrics.lua`, Resolve'un zaman çizelgesindeki her ses klibi için bildirdiklerini listeler: kaynak dosya, zaman çizelgesindeki konum ve kaynaktaki offset.
 
 ---
 
@@ -496,6 +507,7 @@ venv\Scripts\python.exe wt_compare.py A.srt --ref referans.srt --lang tr
 | `resolve/WhisperX_Subtitles.lua` | DaVinci Resolve eklentisi (şablon; *Ayarlar → DaVinci Resolve* kurar) |
 | `resolve/tools/probe_subtitles.lua` | Test betiği: Resolve bir SRT'yi altyazı izine nasıl yerleştirir |
 | `resolve/tools/probe_render.lua` | Test betiği: Resolve In – Out için hangi render ayarlarını kabul eder |
+| `resolve/tools/probe_lyrics.lua` | Test betiği: zaman çizelgesindeki ses kliplerinin kaynak dosyası, konumu ve offset'i |
 | `wt_version.py` | Ad ve sürüm numarası (başlık çubuğunda, günlükte ve raporda görünür) |
 | `lang/*.json` | Arayüzün, günlüğün ve raporun tüm metinleri (en, de, tr) |
 | `whisper_tool.example.ini` | Ayar şablonu; ilk başlatmada `whisper_tool.ini` olarak kopyalanır |

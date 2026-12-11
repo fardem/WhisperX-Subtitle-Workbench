@@ -2,7 +2,7 @@
 
 **English** · [Deutsch](README.de.md) · [Türkçe](README.tr.md)
 
-**Version 0.8.1** · [Changelog](CHANGELOG.md)
+**Version 0.9.0** · [Changelog](CHANGELOG.md)
 
 A Windows desktop tool for **subtitles from speeches** (WhisperX), **lyrics aligned to songs** (MMS_FA) and **comparing transcripts word by word** – with a **plugin for DaVinci Resolve** and a user interface in English, German and Turkish.
 
@@ -43,7 +43,7 @@ You drop video or audio files into the window, and the Workbench creates `.srt` 
   - **Raw:** the WhisperX segments unchanged – only split at a real pause.
 - **Pauses, flicker-free for DaVinci Resolve** (*Settings → Subtitles → Pauses → Flickerfree*): only the length of a pause counts. Up to the set limit (e.g. 2 seconds) a segment stays until the next one starts, so the subtitle track of DaVinci never shows an empty moment. After a longer, real pause (applause, music) it stays for a short hold time, then the screen is empty. Starts stay exact. Works for Sentences, Word by word and Raw; for lyrics set *Gap to the next song line* to 0.
 - **Language per file:** the language is detected per file, or you set it. Each language has its own prompt, filler words, dangling words, replacements and optionally its own model (for example a Turkish fine-tune). The own model can have its own precision (e.g. `bfloat16`) and run without a prompt if it recognizes worse with one. The tick *Use own model* switches it off without deleting the path.
-- **Lyrics mode:** put `song.lyric.txt` next to `song.mp3`, and every line of the song text is aligned to the audio. This uses forced alignment (MMS_FA + uroman) and works for any language. If a long recording does not fit into graphics memory, the Workbench computes it in sections of 30 seconds.
+- **Lyrics mode:** put `song.lyric.txt` next to `song.mp3`, and every line of the song text is aligned to the audio. This uses forced alignment (MMS_FA + uroman) and works for any language. If a long recording does not fit into graphics memory, the Workbench computes it in sections of 30 seconds. With mode *Word by word* every sung word is its own subtitle and stays until the next word of its line starts. In DaVinci Resolve the plugin finds the lyrics file next to the source file of the song (see [Lyrics from the timeline](#lyrics-from-the-timeline)).
 - **JSON → SRT:** you can keep the WhisperX result and later rebuild the subtitles with a different layout in seconds.
 - **Gap check:** after each transcription it finds loud, voice-like passages without text, i.e. speech that was missed. It writes an extra subtitle file you can load to jump to each passage.
 - **Score check:** the word timestamps give every word a score from 0 to 1 – how well it fits the audio at its place. Words below a threshold (recommended 0.40) were probably misrecognized or misplaced; the check lists them in the log and in an extra subtitle file. The subtitles themselves stay unchanged.
@@ -304,7 +304,7 @@ Temporary files and logs are removed without asking. `whisper_tool.ini` and `whi
 | You drop … | The Workbench does … | Result |
 |---|---|---|
 | a video/audio file (`.mp4 .mkv .mp3 .wav .m4a …`) | transcription with WhisperX | `<name>.srt` |
-| a media file with `<name>.lyric.txt` next to it | lyrics alignment (one song line per line, UTF-8) | `<name>.lyric.srt` |
+| a media file with `<name>.lyric.txt` next to it | lyrics alignment (one song line per line, UTF-8); one subtitle per song line, with mode *Word by word* one per word | `<name>.lyric.srt` |
 | a WhisperX `.json` (saved with “Keep JSON”) | rebuilds the subtitles only | `<name>.srt` |
 | a folder | all media files in it | |
 | the WAV of a DaVinci Resolve job – the plugin starts the Workbench with it | transcription, then **→ Hand over to DaVinci** | the subtitles on a subtitle track in Resolve |
@@ -393,6 +393,16 @@ Install the plugin again after an update of the workbench, after moving its fold
 
 While the plugin waits, Resolve stays usable. Changes to the timeline in the transcribed range can make the subtitles no longer fit; if the end of the timeline has changed, the plugin asks before importing. Every step is logged under *Workspace → Console* (lines starting with `[WhisperX]`); this output helps with troubleshooting.
 
+### Lyrics from the timeline
+
+Choose **Lyrics – song lines** or **Lyrics – word by word** as **Mode** in the plugin window. The Workbench then aligns the lyrics of the songs in the range instead of transcribing:
+
+- The plugin sends the audio clips of the range with their source files. A clip counts if `<name>.lyric.txt` lies next to its source file, e.g. `D:\Music\Song.wav` and `D:\Music\Song.lyric.txt`. You select nothing. Other clips, e.g. speech, are left out, as are disabled clips and disabled audio tracks.
+- The Workbench aligns the complete source file, not the mix of the timeline. A trimmed clip, a clip split into parts and In/Out therefore get the right times. Words outside the clip or the range are left out.
+- A clip with another speed (e.g. 110 %) is converted, and the log names it. With a speed ramp the times do not fit.
+- *Chars*, *Lines*, *Audio filter* and *Flickerfree* are greyed out. The rules under *Settings → Subtitles → 3 · Lyrics* apply, and *Lyrics: hold line* comes from the INI (`[Lyrics] line_hold`).
+- If no clip of the range has a lyrics file, the job stops with an error that lists the checked source files.
+
 ### Known limits
 
 - Tested with DaVinci Resolve **Studio** 21.1.2, 21.2.0.5 and 21.2.0.6 on Windows. The free edition of Resolve 21.1 blocks file access for scripts; there only *Import SRT …* works.
@@ -402,6 +412,7 @@ While the plugin waits, Resolve stays usable. Changes to the timeline in the tra
 - The media pool item points to the SRT in `resolve_temp\`; once that file has been deleted as the oldest of the last 10, the item is offline. The subtitles on the timeline belong to the project.
 - `resolve/tools/probe_subtitles.lua` checks how a new Resolve version places an SRT – run it after a Resolve update.
 - `resolve/tools/probe_render.lua` checks which render settings a new Resolve version takes for In to Out – run it after a Resolve update.
+- `resolve/tools/probe_lyrics.lua` lists what Resolve reports for each audio clip of the timeline: source file, position on the timeline and offset in the source.
 
 ---
 
@@ -494,6 +505,7 @@ venv\Scripts\python.exe wt_compare.py A.srt --ref reference.srt --lang de
 | `resolve/WhisperX_Subtitles.lua` | The plugin for DaVinci Resolve (template; *Settings → DaVinci Resolve* installs it) |
 | `resolve/tools/probe_subtitles.lua` | Test script: how Resolve places an SRT on a subtitle track |
 | `resolve/tools/probe_render.lua` | Test script: which render settings Resolve takes for In to Out |
+| `resolve/tools/probe_lyrics.lua` | Test script: source file, position and offset of the audio clips on the timeline |
 | `wt_version.py` | Name and version number (shown in the title bar, log and report) |
 | `lang/*.json` | All texts of the interface, log and report (en, de, tr) |
 | `whisper_tool.example.ini` | Settings template; copied to `whisper_tool.ini` on the first start |

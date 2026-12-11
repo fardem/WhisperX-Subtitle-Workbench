@@ -2,6 +2,14 @@
 
 All notable changes to WhisperX Subtitle Workbench. Versioning follows [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## [0.9.0] – 2026-12-11
+
+**Updating from 0.8.1:** install the plugin again – the Workbench asks at the first start, or use *Settings → DaVinci Resolve*. Your `whisper_tool.ini` and the Python packages need no change. If `[Menu] mode = word` is your default, a media file with a lyrics file now gives one subtitle per word; choose *Sentences* for song lines.
+
+- **Lyrics word by word.** With mode *Word by word*, a media file with `<name>.lyric.txt` gives one subtitle per sung word, at the time it is sung. A word stays until the next word of its line starts; *Lyrics: hold line* and *Gap to the next song line* apply to the end of a line. The other modes give one subtitle per song line, as before. A sign without letters, e.g. “–”, stays with the word next to it
+- **Lyrics from DaVinci Resolve.** The plugin window has two more modes: *Lyrics – song lines* and *Lyrics – word by word*. The plugin sends the audio clips of the range with their source files (`clip1=…` in `job.txt`); every clip with `<name>.lyric.txt` next to its source file gets the lyrics. The Workbench aligns each song once on its source file and places the words per clip: trimmed clips, clips split into parts and In/Out get the right times. A clip with another speed is converted, and the log names it; with a speed ramp the times do not fit. Disabled clips and audio tracks are left out. Without a lyrics file the job stops with an error that lists the checked source files. *Chars*, *Lines*, *Audio filter* and *Flickerfree* are greyed out in these modes
+- `resolve/tools/probe_lyrics.lua`: test script that lists what Resolve reports for the audio clips of a timeline. Its header lists the values measured with DaVinci Resolve Studio 21.2.1.7
+
 ## [0.8.1] – 2026-11-11
 
 **Updating from 0.8.0:** install the plugin again – the Workbench asks at the first start, or use *Settings → DaVinci Resolve*. Your `whisper_tool.ini` and the Python packages need no change.

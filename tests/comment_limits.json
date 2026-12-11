@@ -1,6 +1,10 @@
 {
   "resolve/WhisperX_Subtitles.lua": {
-    "lines": 104,
+    "lines": 105,
+    "long_blocks": 1
+  },
+  "resolve/tools/probe_lyrics.lua": {
+    "lines": 15,
     "long_blocks": 1
   },
   "resolve/tools/probe_render.lua": {
@@ -20,7 +24,7 @@
     "long_blocks": 0
   },
   "tests/resolve_mock.lua": {
-    "lines": 28,
+    "lines": 29,
     "long_blocks": 1
   },
   "tests/test_abbreviations.py": {
@@ -55,6 +59,10 @@
     "lines": 1,
     "long_blocks": 0
   },
+  "tests/test_lyrics.py": {
+    "lines": 9,
+    "long_blocks": 0
+  },
   "tests/test_pauses.py": {
     "lines": 22,
     "long_blocks": 0
@@ -72,7 +80,7 @@
     "long_blocks": 0
   },
   "tests/test_resolve_plugin.py": {
-    "lines": 58,
+    "lines": 60,
     "long_blocks": 0
   },
   "tests/test_score.py": {
@@ -120,7 +128,7 @@
     "long_blocks": 0
   },
   "wt_core.py": {
-    "lines": 196,
+    "lines": 203,
     "long_blocks": 0
   },
   "wt_i18n.py": {
@@ -128,7 +136,7 @@
     "long_blocks": 0
   },
   "wt_resolve.py": {
-    "lines": 92,
+    "lines": 95,
     "long_blocks": 0
   },
   "wt_setup.py": {

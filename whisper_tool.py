@@ -649,6 +649,8 @@ class App(BaseTk):
             known.add(key)
             # Resolve mode: only for a file with the job file of the DaVinci Resolve plugin next to it
             job = wt_resolve.find_job(src) if wt_resolve and kind == "speech" else None
+            if job and job.mode in core.LYRIC_MODES:
+                kind, out = "lyrics", src.with_name(src.stem + self.cfg.lyrics_suffix)
             text = T("resolve.item", timeline=job.timeline or src.name) if job else src.name
             iid = self.tree.insert("", "end", text=text, values=(kind_label(kind, job), T("status.wait")))
             self.items[iid] = {"path": p, "key": key, "kind": kind, "out": out, "state": "wait", "job": job}
@@ -869,11 +871,12 @@ class App(BaseTk):
             or list(self.tree.get_children())
         for iid in todo:
             it = self.items[iid]
-            try:   # a lyrics file may have been created in the meantime
-                it["kind"], _, it["out"] = core.resolve_input(it["path"], cfg)
-                self.tree.set(iid, "kind", kind_label(it["kind"], it.get("job")))
-            except Exception:
-                pass
+            if not it.get("job"):
+                try:   # a lyrics file may have been created in the meantime
+                    it["kind"], _, it["out"] = core.resolve_input(it["path"], cfg)
+                    self.tree.set(iid, "kind", kind_label(it["kind"], it.get("job")))
+                except Exception:
+                    pass
             self._set_state(iid, "wait", T("status.wait"))
 
         self.engine.cancel.clear()
@@ -1312,6 +1315,10 @@ class App(BaseTk):
         o = core.JobOptions.from_config(cfg or self.cfg)
         def within(n, limits, default):
             return n if limits[0] <= n <= limits[1] else default
+        if job.mode in core.LYRIC_MODES:
+            return replace(o, mode="word" if job.mode == "lyrics_word" else "sentence",
+                           lyric_clips=tuple(core.LyricClip(*c) for c in wt_resolve.lyric_clips(job)),
+                           lyric_length=job.duration())
         return replace(o,
                        language=job.language if job.language in ("auto",) + core.LANGS else o.language,
                        mode=job.mode if job.mode in core.MODES else o.mode,
@@ -1322,6 +1329,10 @@ class App(BaseTk):
 
     def _log_resolve_options(self, job):
         o = self._resolve_options(job)
+        if o.lyric_clips is not None:
+            self._append_log(i18n.line("info", "resolve.log_job_lyrics", mode=T(f"mode.{job.mode}"),
+                                       n=len(o.lyric_clips)) + "\n")
+            return
         ini = " (" + T("resolve.from_ini") + ")"
         self._append_log(i18n.line(
             "info", "resolve.log_job_options",

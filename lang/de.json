@@ -154,7 +154,9 @@
     "sentence": "Satzweise",
     "word": "Wort-für-Wort",
     "raw": "Raw",
-    "raw_segments": "Raw (WhisperX-Segmente)"
+    "raw_segments": "Raw (WhisperX-Segmente)",
+    "lyrics": "Lyrics – Liedzeilen",
+    "lyrics_word": "Lyrics – Wort für Wort"
   },
   "speechlang": {
     "auto": "Automatisch",
@@ -545,7 +547,11 @@
     "lyrics_lines": {
       "one": "1 Zeile aus {name}",
       "other": "{n} Zeilen aus {name}"
-    }
+    },
+    "lyrics_clip_song": "Lied: {name}",
+    "lyrics_clip_speed": "{name} läuft mit {pct} % Geschwindigkeit: Die Zeiten werden umgerechnet. Bei einer Speed-Ramp stimmen sie nicht.",
+    "lyrics_no_clip": "Kein Audio-Clip im Bereich hat eine Lyrics-Datei neben seiner Quelldatei (<name>{suffix}). Geprüfte Clips: {n} ({names})",
+    "lyrics_none_in_range": "Kein Wort des Liedtexts liegt im gerenderten Bereich."
   },
   "rep": {
     "no_cues": [
@@ -724,7 +730,8 @@
     "from_ini": "INI",
     "prompt_ini": "Prompt je Sprache",
     "prompt_custom": "eigener Prompt",
-    "prompt_none": "ohne Prompt"
+    "prompt_none": "ohne Prompt",
+    "log_job_lyrics": "Aus dem DaVinci-Resolve-Plugin: {mode} · Audio-Clips im Bereich: {n}"
   },
   "plugin": {
     "title": "WhisperX Untertitel",
@@ -818,7 +825,9 @@
     "label_chars": "Zeichen",
     "label_lines": "Zeilen",
     "err_numbers": "Zeichen braucht eine ganze Zahl von {chars_lo} bis {chars_hi}, Zeilen eine von {lines_lo} bis {lines_hi}.",
-    "count_off": "Resolve hat {placed} Untertitel auf ST{track} gelegt, die SRT hat {cues}. Bitte die Spur prüfen."
+    "count_off": "Resolve hat {placed} Untertitel auf ST{track} gelegt, die SRT hat {cues}. Bitte die Spur prüfen.",
+    "mode_lyrics": "Lyrics – Liedzeilen",
+    "mode_lyrics_word": "Lyrics – Wort für Wort"
   },
   "setup": {
     "title_install": "{app} – Installation",
@@ -1104,7 +1113,9 @@
       "",
       "Wort-für-Wort: jedes Wort ein eigener Untertitel – für Karaoke- oder Highlight-Effekte im Schnittprogramm.",
       "",
-      "Raw: die Abschnitte von WhisperX unverändert (oft lang, bis 30 s) – als Rohtext oder wenn es keine Wort-Zeitstempel gibt."
+      "Raw: die Abschnitte von WhisperX unverändert (oft lang, bis 30 s) – als Rohtext oder wenn es keine Wort-Zeitstempel gibt.",
+      "",
+      "Mit Lyrics-Datei (<name>.lyric.txt): Wort-für-Wort ergibt einen Untertitel pro gesungenem Wort, die anderen Modi einen pro Liedzeile."
     ],
     "chars": [
       "Höchstzahl der Zeichen eines Untertitels (nur Satzweise), verteilt auf die Zeilen: 84 in 2 Zeilen ergibt bis zu 42 je Zeile.",

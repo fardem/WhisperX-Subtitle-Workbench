@@ -1030,3 +1030,59 @@ def test_transcribe_stops_the_countdown(tmp_path):
 
     h.run(steps, timelines=[timeline()])
     assert not h.mock.exited
+
+
+SONG = "C:\\Musik\\Gece Üç.wav"
+
+
+def test_lyrics_mode_writes_the_audio_clips_of_the_range_into_the_job(tmp_path):
+    h = Harness(tmp_path)
+    seen = {}
+
+    def steps(h):
+        h.mock.choose("Mode", 5)                       # lyrics, word by word
+        h.click("Transcribe")
+        h.tick(2)
+        (job_dir,) = h.job_dirs()
+        seen["job"] = wr.find_job(job_dir / "audio.wav")
+        h.click("Cancel")
+
+    audio = [{"clips": [{"start": 90000, "frames": 250, "src_start": 0, "src_end": 10, "path": SONG},
+                        {"start": 91000, "frames": 500, "left": 250, "path": SONG, "old": True},
+                        {"start": 92000, "frames": 100, "src_start": 0, "src_end": 4, "path": SONG, "enabled": False},
+                        {"start": 200000, "frames": 100, "src_start": 0, "src_end": 4, "path": SONG}]},
+             {"enabled": False, "clips": [{"start": 90000, "frames": 100, "src_start": 0, "src_end": 4, "path": "x"}]}]
+    h.run(steps, timelines=[timeline(audio=audio)])
+    assert seen["job"].mode == "lyrics_word"
+    assert seen["job"].clips == ((90000, 250, 0.0, 10.0, SONG), (91000, 500, 10.0, 30.0, SONG))
+
+
+def test_speech_modes_write_no_audio_clips(tmp_path):
+    h = Harness(tmp_path)
+    seen = {}
+
+    def steps(h):
+        h.mock.choose("Mode", 2)
+        h.click("Transcribe")
+        h.tick(2)
+        (job_dir,) = h.job_dirs()
+        seen["job"] = wr.find_job(job_dir / "audio.wav")
+        h.click("Cancel")
+
+    h.run(steps, timelines=[timeline(audio=[{"clips": [{"start": 90000, "frames": 250, "src_start": 0,
+                                                         "src_end": 10, "path": SONG}]}])])
+    assert seen["job"].clips == ()
+
+
+def test_layout_filter_and_flickerfree_are_greyed_out_for_lyrics(tmp_path):
+    h = Harness(tmp_path)
+    seen = []
+
+    def steps(h):
+        for index in (4, 5, 1):                        # lyrics song lines, lyrics word by word, sentences
+            h.mock.choose("Mode", index)
+            items = h.mock["items"]
+            seen.append((items.Chars.Enabled, items.Filter.Enabled, items.Smooth.Enabled))
+
+    h.run(steps, timelines=[timeline()])
+    assert seen == [(False, False, False), (False, False, False), (True, True, True)]

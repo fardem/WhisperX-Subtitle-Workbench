@@ -16,7 +16,7 @@ left-over own jobs removed. Own code.
 
 -- >>> WX-CONFIG (template - the Workbench writes the real values here when it installs the plugin) >>>
 local WX = {
-  version   = "0.8.1",
+  version   = "0.9.0",
   workbench = nil,
   python    = nil,
   lang      = "en",
@@ -766,6 +766,32 @@ local function launch_workbench(wav)
   return false
 end
 
+local LYRIC_MODES = { lyrics = true, lyrics_word = true }
+
+-- "start|frames|source start s|source end s|path" per clip; the Workbench looks for the lyrics file (non-ASCII paths).
+local function audio_clips(tl, a, b, fps)
+  local out = {}
+  local n = tonumber(api(tl, "GetTrackCount", "audio")) or 0
+  for t = 1, n do
+    local items = api(tl, "GetIsTrackEnabled", "audio", t) ~= false and api(tl, "GetItemListInTrack", "audio", t) or {}
+    for _, item in ipairs(items) do
+      local start, frames = tonumber(api(item, "GetStart")), tonumber(api(item, "GetDuration"))
+      local mpi = api(item, "GetMediaPoolItem")
+      local props = mpi and api(mpi, "GetClipProperty")
+      local path = type(props) == "table" and tostring(props["File Path"] or "") or ""
+      if start and frames and frames > 0 and start <= b and start + frames > a and path ~= ""
+          and api(item, "GetClipEnabled") ~= false then
+        local src_start = tonumber(api(item, "GetSourceStartTime"))
+                          or (tonumber(api(item, "GetLeftOffset")) or 0) / exact_fps(fps)
+        local src_end = tonumber(api(item, "GetSourceEndTime")) or src_start + frames / exact_fps(fps)
+        out[#out + 1] = table.concat({ start, frames, src_start, src_end, path }, "|")
+      end
+    end
+  end
+  return out
+end
+M.audio_clips = audio_clips
+
 local function write_job_file(project, wav_name)
   local job, info = S.job, S.job.info
   local rows = {
@@ -778,6 +804,13 @@ local function write_job_file(project, wav_name)
     { "filter", S.choice_filter and "1" or "0" }, { "cue_chars", S.choice_chars }, { "lines", S.choice_lines },
     { "smooth", S.choice_smooth or "" }, { "created", os.date("%Y-%m-%d %H:%M:%S") },
   }
+  if LYRIC_MODES[S.choice_mode] then
+    local clips = audio_clips(job.tl, job.a, job.b, info.fps)
+    log("Audio clips in the range:", #clips)
+    for i, clip in ipairs(clips) do
+      rows[#rows + 1] = { "clip" .. i, clip }
+    end
+  end
   local ok, err = write_kv(join(job.dir, "job.txt"), "WhisperX Subtitle Workbench - DaVinci Resolve job", rows)
   if not ok then
     error(T("err_write", { path = join(job.dir, "job.txt"), why = tostring(err) }), 0)
@@ -1156,6 +1189,10 @@ local function waiting_text(seconds, progress)
       .. "\n\n" .. T("hint_changes")
 end
 
+local function uses_layout(mode)
+  return mode ~= "word" and mode ~= "raw" and not LYRIC_MODES[mode]
+end
+
 local function buttons()
   if not itm then
     return
@@ -1169,10 +1206,15 @@ local function buttons()
     end
   end
   -- characters and lines count only in mode "Sentences"; the Workbench default may be that mode
-  local layout = idle and S.choice_mode ~= "word" and S.choice_mode ~= "raw"
+  local layout = idle and uses_layout(S.choice_mode)
   for _, id in ipairs({ "CharsLabel", "Chars", "LinesLabel", "Lines" }) do
     if itm[id] then
       itm[id].Enabled = layout
+    end
+  end
+  for _, id in ipairs({ "Filter", "SmoothLabel", "Smooth" }) do
+    if itm[id] and LYRIC_MODES[S.choice_mode] then
+      itm[id].Enabled = false
     end
   end
   itm.Cancel.Enabled = S.state == "rendering" or S.state == "waiting" or S.state == "asking"
@@ -1252,7 +1294,7 @@ local function choices()
     lang = { { "", T("opt_workbench") }, { "auto", T("lang_auto") }, { "de", T("lang_de") }, { "en", T("lang_en") },
              { "tr", T("lang_tr") }, { "ar", T("lang_ar") } },
     mode = { { "", T("opt_workbench") }, { "sentence", T("mode_sentence") }, { "word", T("mode_word") },
-             { "raw", T("mode_raw") } },
+             { "raw", T("mode_raw") }, { "lyrics", T("mode_lyrics") }, { "lyrics_word", T("mode_lyrics_word") } },
     smooth = { { "", T("opt_workbench") }, { "1", T("opt_on") }, { "0", T("opt_off") } },
   }
 end
@@ -1585,7 +1627,7 @@ function M.transcribe()
   if is_playing(tl) then
     return status(T("playing"))
   end
-  if not read_numbers() and S.choice_mode ~= "word" and S.choice_mode ~= "raw" then
+  if not read_numbers() and uses_layout(S.choice_mode) then
     return status(T("err_numbers", { chars_lo = CHARS_RANGE[1], chars_hi = CHARS_RANGE[2],
                                      lines_lo = LINES_RANGE[1], lines_hi = LINES_RANGE[2] }))
   end

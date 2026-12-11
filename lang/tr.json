@@ -154,7 +154,9 @@
     "sentence": "Cümle cümle",
     "word": "Kelime kelime",
     "raw": "Ham",
-    "raw_segments": "Ham (WhisperX bölümleri)"
+    "raw_segments": "Ham (WhisperX bölümleri)",
+    "lyrics": "Şarkı sözü – satırlar",
+    "lyrics_word": "Şarkı sözü – kelime kelime"
   },
   "speechlang": {
     "auto": "Otomatik",
@@ -545,7 +547,11 @@
     "lyrics_lines": {
       "one": "{name} dosyasından 1 satır",
       "other": "{name} dosyasından {n} satır"
-    }
+    },
+    "lyrics_clip_song": "Şarkı: {name}",
+    "lyrics_clip_speed": "{name} %{pct} hızla oynuyor: zamanlar dönüştürülür. Speed ramp varsa zamanlar tutmaz.",
+    "lyrics_no_clip": "Aralıktaki hiçbir ses klibinin kaynak dosyasının yanında şarkı sözü dosyası (<ad>{suffix}) yok. Kontrol edilen klipler: {n} ({names})",
+    "lyrics_none_in_range": "Şarkı sözlerinin hiçbir kelimesi render edilen aralıkta değil."
   },
   "rep": {
     "no_cues": [
@@ -724,7 +730,8 @@
     "from_ini": "INI",
     "prompt_ini": "dile göre prompt",
     "prompt_custom": "özel prompt",
-    "prompt_none": "prompt yok"
+    "prompt_none": "prompt yok",
+    "log_job_lyrics": "DaVinci Resolve eklentisinden: {mode} · aralıktaki ses klipleri: {n}"
   },
   "plugin": {
     "title": "WhisperX Altyazılar",
@@ -818,7 +825,9 @@
     "label_chars": "Karakter",
     "label_lines": "Satır",
     "err_numbers": "Karakter için {chars_lo} ile {chars_hi} arasında, satır için {lines_lo} ile {lines_hi} arasında bir tam sayı gerekir.",
-    "count_off": "Resolve ST{track} izine {placed} altyazı yerleştirdi, SRT'de {cues} var. Lütfen izi kontrol edin."
+    "count_off": "Resolve ST{track} izine {placed} altyazı yerleştirdi, SRT'de {cues} var. Lütfen izi kontrol edin.",
+    "mode_lyrics": "Şarkı sözü – satırlar",
+    "mode_lyrics_word": "Şarkı sözü – kelime kelime"
   },
   "setup": {
     "title_install": "{app} – Kurulum",
@@ -1104,7 +1113,9 @@
       "",
       "Kelime kelime: her kelime ayrı bir altyazı – kurgu programında karaoke veya vurgulama efektleri için.",
       "",
-      "Ham: WhisperX bölümleri değiştirilmeden (çoğu zaman uzun, 30 sn'ye kadar) – ham metin olarak veya kelime zaman damgası olmadığında."
+      "Ham: WhisperX bölümleri değiştirilmeden (çoğu zaman uzun, 30 sn'ye kadar) – ham metin olarak veya kelime zaman damgası olmadığında.",
+      "",
+      "Şarkı sözü dosyasıyla (<ad>.lyric.txt): Kelime kelime her söylenen kelime için bir altyazı verir, diğer modlar her şarkı satırı için bir altyazı."
     ],
     "chars": [
       "Bir altyazının azami karakter sayısı (yalnızca cümle cümle modunda), satırlara dağıtılır: 2 satırda 84, satır başına en çok 42 demektir.",

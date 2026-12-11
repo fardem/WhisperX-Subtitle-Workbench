@@ -2,7 +2,7 @@
 
 [English](README.md) · **Deutsch** · [Türkçe](README.tr.md)
 
-**Version 0.8.1** · [Änderungen](CHANGELOG.md)
+**Version 0.9.0** · [Änderungen](CHANGELOG.md)
 
 Ein Windows-Programm für **Untertitel aus Reden** (WhisperX), **Liedtexte passend zum Song** (MMS_FA) und den **Wort-für-Wort-Vergleich von Transkripten**. Dazu kommt ein **Plugin für DaVinci Resolve**. Die Oberfläche gibt es auf Deutsch, Englisch und Türkisch.
 
@@ -45,7 +45,7 @@ Du ziehst Video- oder Audiodateien ins Fenster, und die Workbench erstellt `.srt
   - **Raw:** die WhisperX-Abschnitte unverändert – nur an einer echten Pause geteilt.
 - **Pausen, flackerfrei für DaVinci Resolve** (*Einstellungen → Untertitel → Pausen → Flickerfree*): Es zählt nur die Länge einer Pause. Bis zur eingestellten Grenze (z.B. 2 Sekunden) bleibt ein Segment stehen, bis das nächste beginnt; die Untertitelspur von DaVinci zeigt dann zwischendurch nie einen leeren Moment. Nach einer längeren, echten Pause (Applaus, Musik) bleibt es noch eine kurze Haltezeit stehen, dann ist der Bildschirm leer. Die Anfänge bleiben exakt. Gilt für Satzweise, Wort-für-Wort und Raw; bei Lyrics den *Abstand zur nächsten Liedzeile* auf 0 stellen.
 - **Sprache pro Datei:** Die Sprache wird pro Datei erkannt, oder du legst sie fest. Jede Sprache hat ihren eigenen Prompt, Füllwörter, Dangling-Wörter, Ersetzungen und optional ein eigenes Modell (z.B. ein türkisches Fine-Tune). Das eigene Modell kann eine eigene Genauigkeit (z.B. `bfloat16`) haben und ohne Prompt laufen, wenn es mit einem Prompt schlechter erkennt. Mit dem Häkchen *Eigenes Modell verwenden* schaltest du es aus, ohne den Pfad zu löschen.
-- **Lyrics-Modus:** Liegt `lied.lyric.txt` neben `lied.mp3`, wird jede Zeile des Liedtexts zeitlich auf das Audio ausgerichtet. Das läuft über Forced Alignment (MMS_FA + uroman) und funktioniert für jede Sprache. Passt eine lange Aufnahme nicht in den Grafikspeicher, rechnet die Workbench sie in Abschnitten von 30 Sekunden.
+- **Lyrics-Modus:** Liegt `lied.lyric.txt` neben `lied.mp3`, wird jede Zeile des Liedtexts zeitlich auf das Audio ausgerichtet. Das läuft über Forced Alignment (MMS_FA + uroman) und funktioniert für jede Sprache. Passt eine lange Aufnahme nicht in den Grafikspeicher, rechnet die Workbench sie in Abschnitten von 30 Sekunden. Im Modus *Wort für Wort* ist jedes gesungene Wort ein eigener Untertitel und bleibt stehen, bis das nächste Wort seiner Zeile beginnt. In DaVinci Resolve findet das Plugin die Lyrics-Datei neben der Quelldatei des Lieds (siehe [Lyrics aus der Timeline](#lyrics-aus-der-timeline)).
 - **JSON → SRT:** Du kannst das WhisperX-Ergebnis behalten und die Untertitel später in Sekunden mit anderem Layout neu bauen.
 - **Lücken-Check:** Findet nach jeder Transkription laute, stimmähnliche Stellen ohne Text, also nicht erkannte Sprache. Dazu wird eine eigene Untertiteldatei geschrieben, mit der du jede Stelle direkt anspringen kannst.
 - **Score-Check:** Die Wort-Zeitstempel geben jedem Wort einen Score von 0 bis 1 – wie gut es an seiner Stelle zum Ton passt. Wörter unter einer Schwelle (Empfehlung 0,40) sind wahrscheinlich falsch erkannt oder falsch platziert; der Check listet sie im Protokoll und in einer eigenen Untertiteldatei. Die Untertitel selbst bleiben unverändert.
@@ -306,7 +306,7 @@ Temporäre Dateien und Protokolle werden ohne Rückfrage entfernt. `whisper_tool
 | Du ziehst … | Die Workbench macht … | Ergebnis |
 |---|---|---|
 | eine Video-/Audiodatei (`.mp4 .mkv .mp3 .wav .m4a …`) | Transkription mit WhisperX | `<name>.srt` |
-| eine Mediendatei mit `<name>.lyric.txt` daneben | Lyrics-Alignment (eine Liedzeile pro Zeile, UTF-8) | `<name>.lyric.srt` |
+| eine Mediendatei mit `<name>.lyric.txt` daneben | Lyrics-Alignment (eine Liedzeile pro Zeile, UTF-8); ein Untertitel pro Liedzeile, im Modus *Wort für Wort* einer pro Wort | `<name>.lyric.srt` |
 | eine WhisperX-`.json` (gespeichert mit „JSON behalten“) | baut nur die Untertitel neu | `<name>.srt` |
 | einen Ordner | alle Mediendateien darin | |
 | die WAV eines DaVinci-Resolve-Jobs – das Plugin startet die Workbench damit | Transkription, dann **→ An DaVinci übergeben** | die Untertitel auf einer Untertitelspur in Resolve |
@@ -394,6 +394,16 @@ Nach einem Update der Workbench, nach dem Verschieben ihres Ordners und nach ein
 **SRT importieren …** im Plugin legt eine beliebige SRT genauso auf eine Untertitelspur, z.B. eine Übersetzung. Es importiert eine Kopie mit neuem Namen aus `resolve_temp\`, damit eine inzwischen korrigierte Datei neu gelesen wird. Die Sprache für den Spurnamen kommt aus dem Dateinamen (`…_EN.srt`), sonst fragt das Plugin nach. Der Dateidialog startet in `resolve_temp\`.
 
 Während das Plugin wartet, bleibt Resolve bedienbar. Änderungen an der Timeline im transkribierten Bereich können dazu führen, dass die Untertitel nicht mehr passen; hat sich das Ende der Timeline geändert, fragt das Plugin vor dem Import nach. Jeder Schritt steht unter *Workspace → Console* (Zeilen mit `[WhisperX]`); diese Ausgabe hilft bei der Fehlersuche.
+
+### Lyrics aus der Timeline
+
+Wähle im Plugin-Fenster als **Modus** **Lyrics – Liedzeilen** oder **Lyrics – Wort für Wort**. Die Workbench richtet dann die Liedtexte der Lieder im Bereich aus, statt zu transkribieren:
+
+- Das Plugin schickt die Audio-Clips des Bereichs mit ihren Quelldateien. Ein Clip zählt, wenn neben seiner Quelldatei `<name>.lyric.txt` liegt, z.B. `D:\Musik\Lied.wav` und `D:\Musik\Lied.lyric.txt`. Du markierst nichts. Andere Clips, z.B. Sprache, fallen weg, ebenso deaktivierte Clips und deaktivierte Audiospuren.
+- Die Workbench richtet die komplette Quelldatei aus, nicht die Mischung der Timeline. Ein gekürzter Clip, ein in Teile geschnittener Clip und In/Out bekommen deshalb die richtigen Zeiten. Wörter außerhalb des Clips oder des Bereichs fallen weg.
+- Ein Clip mit geänderter Geschwindigkeit (z.B. 110 %) wird umgerechnet, das Protokoll nennt ihn. Bei einer Speed-Ramp stimmen die Zeiten nicht.
+- *Zeichen*, *Zeilen*, *Audiofilter* und *Flickerfree* sind ausgegraut. Es gelten die Regeln unter *Einstellungen → Untertitel → 3 · Lyrics*, und *Lyrics: Zeile halten* kommt aus der INI (`[Lyrics] line_hold`).
+- Hat kein Clip im Bereich eine Lyrics-Datei, bricht der Job mit einem Fehler ab, der die geprüften Quelldateien nennt.
 
 ### Bekannte Grenzen
 

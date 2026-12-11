@@ -154,7 +154,9 @@
     "sentence": "Sentences",
     "word": "Word by word",
     "raw": "Raw",
-    "raw_segments": "Raw (WhisperX segments)"
+    "raw_segments": "Raw (WhisperX segments)",
+    "lyrics": "Lyrics – song lines",
+    "lyrics_word": "Lyrics – word by word"
   },
   "speechlang": {
     "auto": "Automatic",
@@ -545,7 +547,11 @@
     "lyrics_lines": {
       "one": "1 line from {name}",
       "other": "{n} lines from {name}"
-    }
+    },
+    "lyrics_clip_song": "Song: {name}",
+    "lyrics_clip_speed": "{name} plays at {pct} % speed: the times are converted. With a speed ramp they do not fit.",
+    "lyrics_no_clip": "No audio clip in the range has a lyrics file next to its source file (<name>{suffix}). Clips checked: {n} ({names})",
+    "lyrics_none_in_range": "No word of the lyrics lies in the rendered range."
   },
   "rep": {
     "no_cues": [
@@ -724,7 +730,8 @@
     "from_ini": "INI",
     "prompt_ini": "prompt per language",
     "prompt_custom": "custom prompt",
-    "prompt_none": "no prompt"
+    "prompt_none": "no prompt",
+    "log_job_lyrics": "From the DaVinci Resolve plugin: {mode} · audio clips in the range: {n}"
   },
   "plugin": {
     "title": "WhisperX Subtitles",
@@ -818,7 +825,9 @@
     "label_chars": "Chars",
     "label_lines": "Lines",
     "err_numbers": "Chars needs a whole number from {chars_lo} to {chars_hi}, lines one from {lines_lo} to {lines_hi}.",
-    "count_off": "Resolve placed {placed} subtitles on ST{track}, the SRT has {cues}. Please check the track."
+    "count_off": "Resolve placed {placed} subtitles on ST{track}, the SRT has {cues}. Please check the track.",
+    "mode_lyrics": "Lyrics – song lines",
+    "mode_lyrics_word": "Lyrics – word by word"
   },
   "setup": {
     "title_install": "{app} – installation",
@@ -1104,7 +1113,9 @@
       "",
       "Word by word: every word is its own subtitle – for karaoke or highlight effects in the video editor.",
       "",
-      "Raw: the WhisperX segments unchanged (often long, up to 30 s) – as raw text or when there are no word timestamps."
+      "Raw: the WhisperX segments unchanged (often long, up to 30 s) – as raw text or when there are no word timestamps.",
+      "",
+      "With a lyrics file (<name>.lyric.txt): Word by word gives one subtitle per sung word, the other modes one per song line."
     ],
     "chars": [
       "Maximum characters of one subtitle (sentences mode only), spread over the lines: 84 in 2 lines gives up to 42 per line.",

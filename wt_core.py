@@ -27,6 +27,7 @@ SAMPLE_RATE = 16000
 
 LANGS = ("de", "en", "ar", "tr")                 # languages with their own rules (names: lang/*.json → speechlang)
 MODES = ("sentence", "word", "raw")
+LYRIC_MODES = ("lyrics", "lyrics_word")
 # Characters and lines of one subtitle; the plugin has the same limits (resolve/WhisperX_Subtitles.lua).
 CHARS_RANGE = (10, 400)
 LINES_RANGE = (1, 5)
@@ -891,6 +892,64 @@ def emission_chunks(n_samples: int) -> list[tuple[int, int, int, int | None]]:
     return out
 
 
+def lyric_tokens(lines: list[str], uroman) -> list[tuple[str, str, int]]:
+    """(word for the aligner, word as written, line index); a token without letters stays with its neighbour."""
+    out = []
+    for i, line in enumerate(lines):
+        pending = ""
+        for word in line.split():
+            cw = clean_lyric_word(word, uroman)
+            if cw:
+                out.append((cw, pending + word, i))
+                pending = ""
+            elif out and out[-1][2] == i:
+                out[-1] = (out[-1][0], f"{out[-1][1]} {word}", i)
+            else:
+                pending += word + " "
+    return out
+
+
+@dataclass(frozen=True)
+class LyricClip:
+    """An audio clip on the timeline in seconds: start from the first rendered frame, src_* in the source file."""
+    path:      Path
+    start:     float
+    src_start: float
+    src_end:   float
+    speed:     float = 1.0
+
+
+def clip_words(words: list, clip: LyricClip, length: float) -> list:
+    """Words of the source that the clip plays → times in the rendered range of `length` seconds."""
+    out = []
+    for s, e, text, line in words:
+        if not clip.src_start <= s < clip.src_end:
+            continue
+        ts = clip.start + (s - clip.src_start) / clip.speed
+        te = clip.start + (min(e, clip.src_end) - clip.src_start) / clip.speed
+        if 0 <= ts < length:
+            out.append((ts, min(te, length), text, line))
+    return out
+
+
+def lyric_cues(words: list, by_word: bool, duration: float, hold: float, gap: float) -> list:
+    """Words (start, end, text, line key) → one cue per song line, or per word until the next word of its line."""
+    groups: list[list] = []
+    for w in sorted(words, key=lambda w: w[0]):
+        if groups and groups[-1][-1][3] == w[3]:
+            groups[-1].append(w)
+        else:
+            groups.append([w])
+    cues = []
+    for g in groups:
+        if by_word:
+            cues += [[w[0], g[i + 1][0] if i + 1 < len(g) else w[1], w[2]] for i, w in enumerate(g)]
+        else:
+            cues.append([g[0][0], max(w[1] for w in g), " ".join(w[2] for w in g)])
+    extend_line_ends(cues, duration, hold, gap)
+    return [(s, e, [t]) for s, e, t in cues]
+
+
 def extend_line_ends(cues: list[list], duration: float, hold: float, gap: float):
     """Extend cue ends by up to `hold` s without running into the next line."""
     if hold <= 0 or not cues:
@@ -915,6 +974,8 @@ class JobOptions:
     line_hold:     float = 0.0
     live_lines:    bool  = True        # print recognized lines during transcription
     smooth:        bool | None = None  # None = [Layout] smooth
+    lyric_clips:   tuple | None = None  # DaVinci Resolve: LyricClip in the rendered range of lyric_length seconds
+    lyric_length:  float = 0.0
 
     @classmethod
     def from_config(cls, cfg: Config) -> "JobOptions":
@@ -1178,12 +1239,11 @@ class Engine:
         aligned["language"] = lang
         return aligned, rules
 
-    def align_lyrics(self, audio: np.ndarray, lines: list[str], hold: float,
+    def align_lyrics(self, audio: np.ndarray, lines: list[str],
                      chunked: bool = False) -> tuple[list, list[int]]:
+        """→ ([(start, end, word as written, line index)], numbers of the lines without an aligned word)."""
         import torch
-        ur = self.uroman()
-        entries = [(cw, i) for i, line in enumerate(lines) for word in line.split()
-                   if (cw := clean_lyric_word(word, ur))]
+        entries = lyric_tokens(lines, self.uroman())
         if not entries:
             raise ToolError(T("core.lyrics_no_words"))
 
@@ -1201,36 +1261,58 @@ class Engine:
                 self.log(i18n.line("align", "core.emissions"))
                 emission, _ = model(torch.from_numpy(audio).unsqueeze(0).to(self.device))
         num_frames = emission.shape[1]
-        duration   = audio.shape[0] / SAMPLE_RATE
+        sec = audio.shape[0] / SAMPLE_RATE / num_frames
 
         self.log(i18n.tag("align") + "CTC Forced Alignment …")
         token_spans = aligner(emission[0], tokenizer([e[0] for e in entries]))
+        words = [(spans[0].start * sec, spans[-1].end * sec, text, li)
+                 for (_, text, li), spans in zip(entries, token_spans)]
+        found = {w[3] for w in words}
+        return words, [i + 1 for i in range(len(lines)) if i not in found]
 
-        # word spans → line spans (min start, max end)
-        line_spans: dict[int, list[int]] = {}
-        for (_, li), spans in zip(entries, token_spans):
-            s, e = spans[0].start, spans[-1].end
-            if li in line_spans:
-                line_spans[li][0] = min(line_spans[li][0], s)
-                line_spans[li][1] = max(line_spans[li][1], e)
-            else:
-                line_spans[li] = [s, e]
+    def _song_words(self, media: Path, lyrics_file: Path) -> tuple[list, float]:
+        """→ (aligned words, seconds of the song); lines without an aligned word go into the log."""
+        lines = load_lyrics(lyrics_file)
+        self.log(i18n.tag("lyrics") + Tn("core.lyrics_lines", len(lines), name=lyrics_file.name))
+        audio = load_audio(media, self.cfg.ffmpeg)
+        self.log(i18n.tag("audio") + i18n.secs(audio.shape[0] / SAMPLE_RATE))
+        self._check_cancel()
+        words, missing = self._oom_retry(lambda: self.align_lyrics(audio, lines), keep=("mms",),
+                                         fallback=lambda: self.align_lyrics(audio, lines, chunked=True))
+        for n in missing:
+            self.log(i18n.line("warn", "core.line_not_aligned", n=n, text=repr(lines[n - 1])))
+        return words, audio.shape[0] / SAMPLE_RATE
 
-        cues, missing = [], []
-        for i, line in enumerate(lines):
-            if i not in line_spans:
-                missing.append(i + 1)
+    def timeline_lyrics(self, opts: JobOptions) -> list:
+        """Lyrics of the audio clips in a DaVinci Resolve range: each song aligned once, then placed per clip."""
+        songs, words = {}, []
+        for k, clip in enumerate(opts.lyric_clips):
+            lyrics_file = lyrics_for(clip.path, self.cfg)
+            if lyrics_file is None:
                 continue
-            s, e = line_spans[i]
-            cues.append([s / num_frames * duration, e / num_frames * duration, line])
-        extend_line_ends(cues, duration, hold, self.cfg.line_gap)
-        return [(s, e, [t]) for s, e, t in cues], missing
+            key = name_key(str(clip.path))
+            if key not in songs:
+                self.log(i18n.line("lyrics", "core.lyrics_clip_song", name=clip.path.name))
+                songs[key] = self._song_words(clip.path, lyrics_file)[0]
+            if abs(clip.speed - 1) > 1e-6:
+                self.log(i18n.line("warn", "core.lyrics_clip_speed", name=clip.path.name,
+                                   pct=f"{round(clip.speed * 100, 1):g}"))
+            words += [(s, e, text, (k, li)) for s, e, text, li in clip_words(songs[key], clip, opts.lyric_length)]
+        if not songs:
+            names = sorted({c.path.name for c in opts.lyric_clips})
+            raise ToolError(T("core.lyrics_no_clip", n=len(opts.lyric_clips), suffix=self.cfg.lyrics_input,
+                              names=", ".join(names[:5]) + (" …" if len(names) > 5 else "") or "-"))
+        if not words:
+            self.log(i18n.line("warn", "core.lyrics_none_in_range"))
+        return lyric_cues(words, opts.mode == "word", opts.lyric_length, opts.line_hold, self.cfg.line_gap)
 
     # ── One file ───────────────────────────────────────────────────────────────
 
     def process(self, path, opts: JobOptions) -> dict:
         cfg = self.cfg
         kind, src, out = resolve_input(path, cfg)
+        if opts.lyric_clips is not None:
+            kind, out = "lyrics", src.with_name(src.stem + cfg.lyrics_suffix)
         info = {"kind": kind, "input": src, "output": out}
         duration = None                       # audio length – known when the audio was loaded
 
@@ -1243,16 +1325,11 @@ class Engine:
                 out = src.with_name(src.stem + fill_suffix(cfg.speech_suffix, result.get("model", "json"), lang))
 
         elif kind == "lyrics":
-            lyrics_file = lyrics_for(src, cfg)
-            lines = load_lyrics(lyrics_file)
-            self.log(i18n.tag("lyrics") + Tn("core.lyrics_lines", len(lines), name=lyrics_file.name))
-            audio = load_audio(src, cfg.ffmpeg)
-            self.log(i18n.tag("audio") + i18n.secs(audio.shape[0] / SAMPLE_RATE))
-            self._check_cancel()
-            cues, missing = self._oom_retry(lambda: self.align_lyrics(audio, lines, opts.line_hold), keep=("mms",),
-                                            fallback=lambda: self.align_lyrics(audio, lines, opts.line_hold, chunked=True))
-            for n in missing:
-                self.log(i18n.line("warn", "core.line_not_aligned", n=n, text=repr(lines[n - 1])))
+            if opts.lyric_clips is not None:
+                cues = self.timeline_lyrics(opts)
+            else:
+                words, length = self._song_words(src, lyrics_for(src, cfg))
+                cues = lyric_cues(words, opts.mode == "word", length, opts.line_hold, cfg.line_gap)
             lang, mode = "-", "lyrics"
 
         else:

@@ -42,6 +42,7 @@ tests/test_engine.py
 tests/test_gaps.py
 tests/test_i18n.py
 tests/test_input.py
+tests/test_lyrics.py
 tests/test_pauses.py
 tests/test_reading_speed.py
 tests/test_requirements.py

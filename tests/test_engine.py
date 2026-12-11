@@ -107,5 +107,5 @@ def test_lyrics_in_passes_give_the_cues_of_one_pass(monkeypatch):
     eng = lyrics_engine(monkeypatch, seen)
     audio = np.random.default_rng(2).random(3 * core.LYRICS_CHUNK * core.SAMPLE_RATE + 999).astype(np.float32)
     lines = ["one two", "three"]
-    assert eng.align_lyrics(audio, lines, 0.0, chunked=True) == eng.align_lyrics(audio, lines, 0.0)
+    assert eng.align_lyrics(audio, lines, chunked=True) == eng.align_lyrics(audio, lines)
     assert seen[0].shape == seen[1].shape and np.allclose(seen[0], seen[1])

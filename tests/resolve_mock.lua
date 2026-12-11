@@ -23,11 +23,33 @@ end
 
 -- ─── Timeline ────────────────────────────────────────────────────────────────
 
+-- Audio clips as Resolve Studio 21.2.1.7 reports them (probe_lyrics.lua); old = without GetSource*Time.
+local function audio_items(clips)
+  local out = {}
+  for j, c in ipairs(clips or {}) do
+    local m = {
+      GetStart = function() return c.start end,
+      GetDuration = function() return c.frames end,
+      GetLeftOffset = function() return c.left or 0 end,
+      GetClipEnabled = function() return c.enabled ~= false end,
+      GetMediaPoolItem = function()
+        return method_table({ GetClipProperty = function() return { ["File Path"] = c.path } end })
+      end,
+    }
+    if not c.old then
+      m.GetSourceStartTime = function() return c.src_start end
+      m.GetSourceEndTime = function() return c.src_end end
+    end
+    out[j] = method_table(m)
+  end
+  return out
+end
+
 local function new_timeline(opts)
   local tl = { name = opts.name or "Timeline 1", id = opts.id or "TL-1", fps = opts.fps or 25,
                fps_text = opts.fps_text, drop = opts.drop or "0", start = opts.start or 0,
                start_tc = opts.start_tc or "00:00:00:00", last = opts.last or 1000, marks = opts.marks or {},
-               tracks = {}, tc = "00:00:10:00" }
+               tracks = {}, tc = "00:00:10:00", audio = opts.audio or {} }
   for i, t in ipairs(opts.tracks or {}) do
     tl.tracks[i] = { name = t.name or ("Subtitle " .. i), enabled = t.enabled or false,
                      locked = t.locked or false, items = t.items or {} }
@@ -72,9 +94,11 @@ local function new_timeline(opts)
   end
   function T:GetTrackCount(kind)
     if kind == "subtitle" then return #tl.tracks end
+    if kind == "audio" then return #tl.audio end
     return 1
   end
   function T:GetItemListInTrack(kind, i)
+    if kind == "audio" then return tl.audio[i] and audio_items(tl.audio[i].clips) or nil end
     local t = tl.tracks[i]
     if kind ~= "subtitle" or not t then return nil end
     local out = {}
@@ -106,7 +130,10 @@ local function new_timeline(opts)
     t.enabled = on and true or false
     return true
   end
-  function T:GetIsTrackEnabled(kind, i) return tl.tracks[i] and tl.tracks[i].enabled or false end
+  function T:GetIsTrackEnabled(kind, i)
+    if kind == "audio" then return tl.audio[i] and tl.audio[i].enabled ~= false end
+    return tl.tracks[i] and tl.tracks[i].enabled or false
+  end
   function T:GetIsTrackLocked(kind, i) return tl.tracks[i] and tl.tracks[i].locked or false end
   function T:GetTrackName(kind, i) return tl.tracks[i] and tl.tracks[i].name or "" end
   function T:SetTrackName(kind, i, name)

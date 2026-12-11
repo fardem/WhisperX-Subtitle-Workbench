@@ -137,6 +137,7 @@ class ResolveJob:
     cue_chars:   int = 0         # characters of one subtitle chosen in the plugin (0 = from the INI)
     lines:       int = 0         # lines per subtitle chosen in the plugin (0 = from the INI)
     smooth:      bool | None = None   # "Flickerfree" chosen in the plugin (None = from the INI)
+    clips:       tuple = ()      # lyrics modes: (start frame, frames, source start s, source end s, path) per audio clip
 
     @classmethod
     def from_values(cls, folder, v: dict) -> "ResolveJob":
@@ -167,7 +168,8 @@ class ResolveJob:
                    mode=v.get("mode", "").lower(),
                    use_filter=None if flt == "" else flt in ("1", "true", "on", "yes"),
                    cue_chars=whole("cue_chars") or old_plugin, lines=whole("lines"),
-                   smooth=None if smooth == "" else smooth in ("1", "true", "on", "yes"))
+                   smooth=None if smooth == "" else smooth in ("1", "true", "on", "yes"),
+                   clips=tuple(parse_clips(v)))
 
     def values(self) -> dict:
         """The keys of job.txt, in the order the plugin writes them."""
@@ -178,7 +180,8 @@ class ResolveJob:
                 "out_frame": self.out_frame, "end_frame": self.end_frame, "language": self.language,
                 "mode": self.mode, "filter": "" if self.use_filter is None else "1" if self.use_filter else "0",
                 "cue_chars": self.cue_chars or "", "lines": self.lines or "",
-                "smooth": "" if self.smooth is None else "1" if self.smooth else "0"}
+                "smooth": "" if self.smooth is None else "1" if self.smooth else "0",
+                **{f"clip{i}": "|".join(str(x) for x in c) for i, c in enumerate(self.clips, 1)}}
 
     @property
     def audio_path(self) -> Path:
@@ -195,6 +198,33 @@ class ResolveJob:
     def duration(self) -> float:
         """Length of the rendered range in seconds."""
         return frames_to_seconds(max(self.out_frame - self.in_frame + 1, 0), self.fps)
+
+
+def parse_clips(v: dict) -> list[tuple]:
+    """clip1, clip2, … of job.txt: "start frame|frames|source start s|source end s|path"; a broken entry is left out."""
+    out, i = [], 1
+    while f"clip{i}" in v:
+        parts = v[f"clip{i}"].split("|", 4)
+        i += 1
+        try:
+            out.append((int(round(float(parts[0]))), int(round(float(parts[1]))), float(parts[2]),
+                        float(parts[3]), parts[4]))
+        except (ValueError, IndexError):
+            continue
+    return out
+
+
+def lyric_clips(job: ResolveJob) -> list[tuple]:
+    """Clips of the job → fields of wt_core.LyricClip; clips outside the rendered range are left out."""
+    out, frame = [], 1 / exact_fps(job.fps)
+    for start, frames, src_start, src_end, path in job.clips:
+        length = frames_to_seconds(frames, job.fps)
+        begin = frames_to_seconds(start - job.in_frame, job.fps)
+        if frames <= 0 or src_end <= src_start or begin + length <= 0 or begin >= job.duration():
+            continue
+        speed = 1.0 if abs(src_end - src_start - length) <= frame else (src_end - src_start) / length
+        out.append((Path(path), begin, src_start, src_end, speed))
+    return out
 
 
 def find_job(media) -> ResolveJob | None:

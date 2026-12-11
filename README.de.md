@@ -404,6 +404,7 @@ Während das Plugin wartet, bleibt Resolve bedienbar. Änderungen an der Timelin
 - Das Element im Media Pool zeigt auf die SRT in `resolve_temp\`; sobald die Datei als älteste der letzten 10 gelöscht ist, ist es offline. Die Untertitel auf der Timeline gehören zum Projekt.
 - `resolve/tools/probe_subtitles.lua` prüft, wie eine neue Resolve-Version eine SRT platziert – nach einem Resolve-Update laufen lassen.
 - `resolve/tools/probe_render.lua` prüft, welche Render-Einstellungen eine neue Resolve-Version für In bis Out annimmt – nach einem Resolve-Update laufen lassen.
+- `resolve/tools/probe_lyrics.lua` listet, was Resolve zu jedem Audio-Clip der Timeline meldet: Quelldatei, Position auf der Timeline und Offset in der Quelle.
 
 ---
 
@@ -496,6 +497,7 @@ venv\Scripts\python.exe wt_compare.py A.srt --ref referenz.srt --lang de
 | `resolve/WhisperX_Subtitles.lua` | Das Plugin für DaVinci Resolve (Vorlage; *Einstellungen → DaVinci Resolve* installiert es) |
 | `resolve/tools/probe_subtitles.lua` | Testscript: wie Resolve eine SRT auf eine Untertitelspur legt |
 | `resolve/tools/probe_render.lua` | Testscript: welche Render-Einstellungen Resolve für In bis Out annimmt |
+| `resolve/tools/probe_lyrics.lua` | Testscript: Quelldatei, Position und Offset der Audio-Clips auf der Timeline |
 | `wt_version.py` | Name und Versionsnummer (in Titelleiste, Protokoll und Bericht) |
 | `lang/*.json` | Alle Texte von Oberfläche, Protokoll und Bericht (en, de, tr) |
 | `whisper_tool.example.ini` | Einstellungs-Vorlage; wird beim ersten Start zu `whisper_tool.ini` kopiert |

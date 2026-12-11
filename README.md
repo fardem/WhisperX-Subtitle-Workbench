@@ -402,6 +402,7 @@ While the plugin waits, Resolve stays usable. Changes to the timeline in the tra
 - The media pool item points to the SRT in `resolve_temp\`; once that file has been deleted as the oldest of the last 10, the item is offline. The subtitles on the timeline belong to the project.
 - `resolve/tools/probe_subtitles.lua` checks how a new Resolve version places an SRT – run it after a Resolve update.
 - `resolve/tools/probe_render.lua` checks which render settings a new Resolve version takes for In to Out – run it after a Resolve update.
+- `resolve/tools/probe_lyrics.lua` lists what Resolve reports for each audio clip of the timeline: source file, position on the timeline and offset in the source.
 
 ---
 
@@ -494,6 +495,7 @@ venv\Scripts\python.exe wt_compare.py A.srt --ref reference.srt --lang de
 | `resolve/WhisperX_Subtitles.lua` | The plugin for DaVinci Resolve (template; *Settings → DaVinci Resolve* installs it) |
 | `resolve/tools/probe_subtitles.lua` | Test script: how Resolve places an SRT on a subtitle track |
 | `resolve/tools/probe_render.lua` | Test script: which render settings Resolve takes for In to Out |
+| `resolve/tools/probe_lyrics.lua` | Test script: source file, position and offset of the audio clips on the timeline |
 | `wt_version.py` | Name and version number (shown in the title bar, log and report) |
 | `lang/*.json` | All texts of the interface, log and report (en, de, tr) |
 | `whisper_tool.example.ini` | Settings template; copied to `whisper_tool.ini` on the first start |

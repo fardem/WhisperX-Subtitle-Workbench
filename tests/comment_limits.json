@@ -3,6 +3,10 @@
     "lines": 104,
     "long_blocks": 1
   },
+  "resolve/tools/probe_lyrics.lua": {
+    "lines": 6,
+    "long_blocks": 1
+  },
   "resolve/tools/probe_render.lua": {
     "lines": 25,
     "long_blocks": 1

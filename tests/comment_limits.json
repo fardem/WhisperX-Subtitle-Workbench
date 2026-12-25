@@ -44,7 +44,7 @@
     "long_blocks": 0
   },
   "tests/test_dialogs.py": {
-    "lines": 2,
+    "lines": 3,
     "long_blocks": 0
   },
   "tests/test_engine.py": {
@@ -64,7 +64,7 @@
     "long_blocks": 0
   },
   "tests/test_lyrics.py": {
-    "lines": 14,
+    "lines": 13,
     "long_blocks": 0
   },
   "tests/test_pauses.py": {
@@ -128,15 +128,15 @@
     "long_blocks": 2
   },
   "whisper_tool.py": {
-    "lines": 158,
+    "lines": 161,
     "long_blocks": 0
   },
   "wt_compare.py": {
-    "lines": 76,
+    "lines": 77,
     "long_blocks": 0
   },
   "wt_core.py": {
-    "lines": 226,
+    "lines": 230,
     "long_blocks": 0
   },
   "wt_i18n.py": {
@@ -152,7 +152,7 @@
     "long_blocks": 0
   },
   "wt_setup_ui.py": {
-    "lines": 25,
+    "lines": 26,
     "long_blocks": 0
   },
   "wt_version.py": {

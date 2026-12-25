@@ -470,8 +470,8 @@ def hand_over(job: ResolveJob, srt, lang: str, encoding: str = "utf-8", last_dir
 
 def cleanup_jobs(temp_dir=None, max_age_hours: float = JOB_MAX_AGE_H, now: float | None = None) -> int:
     """
-    Remove job folders that are no longer needed: cancelled, imported, empty or older than
-    max_age_hours (e.g. Resolve crashed while waiting). The SRTs of the last hand-overs stay.
+    Remove job folders that are no longer needed: cancelled, imported, empty for an hour (a new one is
+    empty until the render starts) or older than max_age_hours. The SRTs of the last hand-overs stay.
     """
     temp_dir = Path(temp_dir) if temp_dir else TEMP_DIR
     if not temp_dir.is_dir():
@@ -487,7 +487,8 @@ def cleanup_jobs(temp_dir=None, max_age_hours: float = JOB_MAX_AGE_H, now: float
         except OSError:
             continue
         names = {f.name for f in files}
-        if not files or CANCEL_FILE in names or IMPORTED_FILE in names or now - newest > max_age_hours * 3600:
+        limit = max_age_hours if files else 1
+        if CANCEL_FILE in names or IMPORTED_FILE in names or now - newest > limit * 3600:
             shutil.rmtree(d, ignore_errors=True)
             removed += not d.exists()
     return removed

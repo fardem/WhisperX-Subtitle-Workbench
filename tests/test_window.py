@@ -399,6 +399,36 @@ def test_open_jobs_are_released_only_after_a_question(window, tmp_path, monkeypa
     assert bool(closed) is (action == "close" and answer)
 
 
+@pytest.mark.parametrize("action", ["remove", "clear"])
+def test_a_job_that_starts_behind_the_question_stays(window, tmp_path, monkeypatch, action):
+    app = window(make_job(tmp_path, "J1"), Resolve={"countdown": 0})
+    app.fake["seconds"] = 0.5
+    app.tree.selection_set(app.tree.get_children())
+
+    def ask(*a, **k):
+        app.add_files([make_job(tmp_path, "J2")])
+        app.start()
+        return True
+    monkeypatch.setattr(wt.messagebox, "askyesno", ask)
+    {"remove": app._remove_selected, "clear": app._clear}[action]()
+    assert len(app.items) == 2 and "closed" not in str(wr.read_kv(tmp_path / "J1" / wr.PROGRESS_FILE))
+    finish(app)
+
+
+def test_a_job_that_arrives_behind_the_question_stays(window, tmp_path, monkeypatch):
+    app = window(make_job(tmp_path, "J1"), Resolve={"countdown": 0})
+    monkeypatch.setattr(wt.messagebox, "askyesno", lambda *a, **k: bool(app.add_files([make_job(tmp_path, "J2")])))
+    app._clear()
+    assert [it["path"].parent.name for it in app.items.values()] == ["J2"]
+
+
+def test_the_countdown_ends_with_its_only_job(window, tmp_path):
+    app = window(make_job(tmp_path, "J1"), Resolve={"countdown": 10})
+    (tmp_path / "J1" / wr.JOB_FILE).unlink()
+    assert pump(app, lambda: states(app) == ["cancel"])
+    assert app.countdown is None and app.l_status.cget("text") == wt.T("resolve.status_cancelled")
+
+
 # ─── Without window ───────────────────────────────────────────────────────────
 
 def test_console_takes_folders_and_writes_utf8(tmp_path, monkeypatch, capfdbinary):

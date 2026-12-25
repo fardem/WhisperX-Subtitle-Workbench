@@ -3,6 +3,7 @@ Core of the Workbench without user interface: INI, audio, WhisperX and MMS_FA, s
 torch, whisperx, torchaudio and uroman are imported only when a step needs them.
 """
 
+import errno
 import gc
 import json
 import logging
@@ -805,12 +806,16 @@ def write_whole(path, data: bytes):
     tmp = Path(path).with_name(Path(path).name + ".tmp")
     try:
         tmp.write_bytes(data)
-        try:
-            os.replace(tmp, path)
-        except OSError:                       # Windows: the file is open in a program that still allows writing
-            Path(path).write_bytes(data)
+        os.replace(tmp, path)
+    except OSError as e:      # Windows: the file is open in a program that still allows writing, or .tmp is too long
+        if e.errno == errno.ENOSPC:
+            raise
+        Path(path).write_bytes(data)
     finally:
         remove_quietly(tmp)
+
+
+MAX_PATH = 259            # characters of a path in Windows without long path support
 
 
 def keep_changed(path: Path, known, encoding="utf-8") -> Path | None:
@@ -824,7 +829,10 @@ def keep_changed(path: Path, known, encoding="utf-8") -> Path | None:
         except UnicodeError:
             pass
     stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(path.stat().st_mtime))
-    return Path(shutil.copy2(path, path.with_name(f"{path.name}.{stamp}.bak")))
+    bak = path.with_name(f"{path.name}.{stamp}.bak")
+    if (excess := len(str(bak)) - MAX_PATH) > 0:
+        bak = path.with_name(f"{path.name[:-excess]}.{stamp}.bak")
+    return Path(shutil.copy2(path, bak))
 
 
 # ─── Gap check ────────────────────────────────────────────────────────────────
@@ -1321,9 +1329,11 @@ class Engine:
                 vad_options={"chunk_size": cfg.chunk_size, "vad_onset": cfg.vad_onset, "vad_offset": cfg.vad_offset},
             )
         except Exception as e:
+            if "out of memory" in str(e).lower():              # for _oom_retry
+                raise
             if "/" in name and not Path(name).exists():        # Hugging Face repo
                 raise ToolError(T("core.model_hf_failed", name=name, err=f"{e.__class__.__name__}: {e}")) from e
-            if download:
+            if download and not model_on_disk(name):
                 raise ToolError(T("core.model_download_failed", name=name, err=e.__class__.__name__)) from e
             raise
         self._wname, self._wcompute = name, wanted
@@ -1397,7 +1407,7 @@ class Engine:
         self._check_cancel()
         del model                                  # otherwise unload() below does not free its memory
 
-        am = self.align_model(lang)
+        am = self._oom_retry(lambda: self.align_model(lang), keep=())
         if am is None:     # without word timestamps → build_cues falls back to raw
             return {"segments": result.get("segments", []), "language": lang, "model": name}, rules
         self.log(i18n.line("align", "core.align_words"))
@@ -1447,7 +1457,7 @@ class Engine:
         self._check_cancel()
         passes = lambda: self.align_lyrics(audio, lines, chunked=True)
         too_long = self.device == "cuda" and audio.shape[0] > LYRICS_WHOLE * SAMPLE_RATE
-        words, missing = passes() if too_long else self._oom_retry(
+        words, missing = self._oom_retry(passes, keep=("mms",)) if too_long else self._oom_retry(
             lambda: self.align_lyrics(audio, lines), keep=("mms",), fallback=passes)
         for n in missing:
             self.log(i18n.line("warn", "core.line_not_aligned", n=n, text=repr(lines[n - 1])))
@@ -1475,7 +1485,8 @@ class Engine:
                 takes.append(take := (key, zero, clip.speed))
             for i, word in enumerate(songs[key]):
                 for s, e, text, li in clip_words([word], clip, opts.lyric_length):
-                    words.setdefault((take, i), (s, e, text, (take, li)))
+                    old = words.get((take, i), (s, e))        # a clip may end in the middle of a held word
+                    words[take, i] = (min(s, old[0]), max(e, old[1]), text, (take, li))
         if not songs:
             names = sorted({c.path.name for c in opts.lyric_clips})
             raise ToolError(T("core.lyrics_no_clip", n=len(opts.lyric_clips), suffix=self.cfg.lyrics_input,
@@ -1534,6 +1545,7 @@ class Engine:
         text = srt_text(cues)
 
         def save(path, enc):
+            text.encode(enc)                  # an encoding error has to come before the backup
             kept = keep_changed(path, (text, self._written.get((src, path), "")), enc)
             if kept:
                 self.log(i18n.line("info", "core.srt_kept", name=path.name, kept=kept.name))

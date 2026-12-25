@@ -45,6 +45,7 @@ All notable changes to WhisperX Subtitle Workbench. Versioning follows [Semantic
 
 - **Lyrics jobs start without rendering**
 - **Cancel** in the plugin stops the running job in the Workbench, and the next file starts
+- The Workbench keeps the folder of a job that has just been started; before, opening the Workbench could remove it
 - The Workbench asks before it closes or removes a job that is not handed over yet; the plugin then shows how to go on. The plugin asks before it closes while a job waits
 - Before every import the plugin checks playback, project and timeline, also for *Import SRT …*
 - Warnings stand above the result; a changed selection stops the closing countdown; the window keeps its position on a monitor to the left
@@ -52,7 +53,7 @@ All notable changes to WhisperX Subtitle Workbench. Versioning follows [Semantic
 
 ### Comparison
 
-- A shift of the reference of more than 5 seconds, e.g. by the start timecode, is subtracted and named in the report
+- A shift of the reference of more than 5 seconds, e.g. by the start timecode, is subtracted and named in the report. A reference whose times fit stays where it is, also for a repeated chorus
 - **Fixed:** “both wrong” although B was right; Turkish I/i rules in a text with a single Turkish name
 - Words that are right in another place are not in the copy field of the suggested replacements
 - The audio track is named after the media file. Long report names are shortened
@@ -69,6 +70,7 @@ All notable changes to WhisperX Subtitle Workbench. Versioning follows [Semantic
 - **Fixed:** the result page failed on a PC without a suitable graphics card
 - Before an update from GitHub the installer compares with the package list of the new version. A git clone is not overwritten: use `git pull`
 - The backup of the old version stays until the update has succeeded. *Cancel* also ends pip and the model download. The old environment is deleted when the window is closed with X, too
+- After *Restore the old version* the overview appears; before, the installation ran again at once
 - Shortcuts start the Workbench directly, so files from a folder like `R&B` work. No command window stays open after an update from the settings
 - 15 GB free space are needed only for a new environment, otherwise 2 GB
 

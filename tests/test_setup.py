@@ -4,6 +4,8 @@ import json
 import os
 import subprocess
 import sys
+import threading
+import time
 import zipfile
 from pathlib import Path
 
@@ -611,7 +613,7 @@ def test_install_report_of_a_pc_without_a_suitable_card(tmp_path):
     assert any("device = cpu" in line for line in lines)
 
 
-@pytest.mark.parametrize("code, shown", [("ok", False), ("new", True)])
+@pytest.mark.parametrize("code, shown", [("ok", False), ("changes", False), ("new", True)])
 def test_model_download_is_announced_only_after_a_new_installation(tmp_path, code, shown):
     ui = pytest.importorskip("wt_setup_ui")
     a = {"model": "large-v3", "scenario": s.Scenario(code)}
@@ -697,17 +699,27 @@ def test_second_attempt_keeps_the_backup_of_the_old_version(tmp_path, monkeypatc
     assert (target / "a.py").read_text(encoding="utf-8") == "1.0.0" == s.read_version(target)
 
 
-def test_cancel_ends_the_running_process(tmp_path, monkeypatch):
+@pytest.mark.parametrize("call", ["sh", "task"])
+def test_cancel_ends_the_running_process(tmp_path, monkeypatch, call):
     ui = pytest.importorskip("wt_setup_ui")
     from tkinter import messagebox
     monkeypatch.setattr(messagebox, "askyesno", lambda *a, **kw: True)
     monkeypatch.setattr(ui.os, "_exit", lambda code: None)
     window = type("W", (), {"cancelled": False, "proc": None, "destroy": lambda self: None,
                             "running": ui.InstallWindow.running})()
-    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-    window.running(proc)
+    window.target, window.a, window.log, window.progress = tmp_path, {}, lambda line: None, lambda *a: None
+    steps = ui.Steps(window, {})
+    steps.py = sys.executable
+    (tmp_path / "wt_setup.py").write_text("import time; time.sleep(60)")
+    calls = {"sh": lambda: steps.sh([sys.executable, "-c", "import time; time.sleep(60)"], "packages", fatal=False),
+             "task": lambda: steps._task("model")}
+    thread = threading.Thread(target=calls[call], daemon=True)
+    thread.start()
+    while window.proc is None and thread.is_alive():
+        time.sleep(0.01)
     ui.InstallWindow.ask_cancel(window)
-    assert proc.wait(timeout=10) != 0
+    thread.join(10)
+    assert not thread.is_alive() and window.proc.returncode != 0
 
 
 def test_package_check_imports_what_the_workbench_uses():
@@ -725,6 +737,22 @@ def test_shortcut_starts_the_workbench_without_cmd(tmp_path, monkeypatch):
     assert target.stem.startswith("python") and kw["args"] == f'"{tmp_path / "whisper_tool.py"}"'
 
 
+def test_restoring_the_old_version_shows_the_overview(tmp_path, monkeypatch):
+    ui = pytest.importorskip("wt_setup_ui")
+    monkeypatch.setattr(s, "restore_program", lambda *a, **kw: True)
+    monkeypatch.setattr(ui, "analyse_install", lambda *a, online: {"online": online, "state": {"pending": {}}})
+    shown = []
+    window = type("W", (), {"target": tmp_path, "a": {}, "resume": True, "online": True, "checking": None, "log": None,
+                            "previous_version": lambda self: "1.0.0", "_log_analysis": lambda self, a: None,
+                            "background": lambda self, work, done: done(work()),
+                            "overview": lambda self: shown.append(self.a["online"]),
+                            "start_analysis": ui.InstallWindow.start_analysis,
+                            "analysed": ui.InstallWindow.analysed})()
+    window.checking = window.log = lambda *a: None
+    ui.InstallWindow.restore(window)
+    assert shown == [False]
+
+
 def test_x_on_the_result_page_removes_the_old_environment(tmp_path):
     ui = pytest.importorskip("wt_setup_ui")
     (tmp_path / "venv-alt-1").mkdir()
@@ -735,7 +763,8 @@ def test_x_on_the_result_page_removes_the_old_environment(tmp_path):
     assert window.bound == "delete" and window.result["old_venvs"] == [tmp_path / "venv-alt-1"]
 
 
-def test_update_from_the_settings_closes_its_console(monkeypatch):
+@pytest.mark.parametrize("ask", [True, False])
+def test_update_from_the_settings_closes_its_console(monkeypatch, ask):
     wt = pytest.importorskip("whisper_tool")
     started = []
     monkeypatch.setattr(sys, "platform", "win32")
@@ -746,6 +775,6 @@ def test_update_from_the_settings_closes_its_console(monkeypatch):
     monkeypatch.setattr(wt.subprocess, "Popen", lambda cmd, **kw: started.append((cmd, kw["creationflags"])))
     monkeypatch.setattr(wt.os, "_exit", lambda code: None)
     window = type("W", (), {"_running": lambda self: False, "destroy": lambda self: None,
-                            "_release_jobs": lambda self: None})()
+                            "_ask_release": lambda self: ask, "_release_jobs": lambda self: None})()
     wt.App._update_answer(window, {"version": "99.0.0"}, None)
-    assert started == [(f'cmd /s /c ""{Path("C:/Work (1) & co") / "install.bat"}""', 16)]
+    assert started == [(f'cmd /s /c ""{Path("C:/Work (1) & co") / "install.bat"}""', 16)][:ask]

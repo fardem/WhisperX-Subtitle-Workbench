@@ -300,13 +300,15 @@ def test_cleanup_removes_only_finished_or_old_jobs(tmp_path):
     make_job(root / "imported")
     (root / "imported" / wr.IMPORTED_FILE).write_text("x", encoding="utf-8")
     (root / "empty").mkdir()
+    (root / "new").mkdir()
+    os.utime(root / "empty", (time.time() - 7200,) * 2)
     make_job(root / "old")
     old = time.time() - 4 * 86400
     for p in (root / "old").iterdir():
         os.utime(p, (old, old))
     wr.write_last_srt(root, "A_DE.srt", "x")
     assert wr.cleanup_jobs(root) == 4
-    assert sorted(p.name for p in root.iterdir()) == ["A_DE.srt", "active"]
+    assert sorted(p.name for p in root.iterdir()) == ["A_DE.srt", "active", "new"]
 
 
 # ─── plugin installation ──────────────────────────────────────────────────────

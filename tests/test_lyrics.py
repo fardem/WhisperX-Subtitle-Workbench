@@ -156,7 +156,6 @@ def test_resolve_job_writes_the_lyrics_srt_next_to_the_audio(tmp_path, monkeypat
     assert (info["kind"], info["output"].name, info["cues"]) == ("lyrics", "audio.lyric.srt", 3)
 
 
-# new
 def test_section_marks_are_no_song_lines(tmp_path):
     f = tmp_path / "s.lyric.txt"
     f.write_text("[Verse 1]\nerste zeile\n\n[Chorus] [x2]\n[oh] zweite\n(oh oh)\n[]\n", encoding="utf-8")
@@ -179,6 +178,17 @@ def test_a_song_on_two_tracks_counts_once(tmp_path, monkeypatch, second, starts,
     if mode == "word":
         starts = sorted(starts + [t + 10 for t in starts if t % 100 == 0.5])
     assert [round(c[0], 2) for c in cues] == starts
+
+
+@pytest.mark.parametrize("order", [1, -1])
+def test_a_held_word_ends_with_the_longer_of_two_clips(tmp_path, monkeypatch, order):
+    song = tmp_path / "s.wav"
+    (tmp_path / "s.lyric.txt").write_text("a", encoding="utf-8")
+    eng = core.Engine(core.Config(ROOT / "whisper_tool.example.ini"), log=lambda m: None)
+    monkeypatch.setattr(eng, "_song_words", lambda *a: ([(2.0, 8.0, "a", 0)], 268.37))
+    clips = (core.LyricClip(song, 0.0, 0.0, 2.5), core.LyricClip(song, 0.0, 0.0, 268.37))[::order]
+    cues = eng.timeline_lyrics(core.JobOptions(mode="word", lyric_length=600.0, lyric_clips=clips))
+    assert [c[:2] for c in cues] == [(2.0, 8.0)]
 
 
 @pytest.mark.parametrize("gap, end", [(7.5, 9.0), (8.5, 1.4)])

@@ -151,7 +151,7 @@ Der Bericht enthält außerdem:
 - **Nur Schreibweise:** Unterschiede bei Satzzeichen oder Groß-/Kleinschreibung, die nicht als Fehler zählen.
 - **Volltext:** der ganze Text mit allen Abweichungen markiert.
 
-**Anhören:** Gibst du das Video oder Audio mit an, ist jede Zeit im Bericht anklickbar und spielt ab 1,5 s vor der Stelle. Bei einem Video legt die Workbench neben den Bericht eine kleine Tonspur (`<Video>.vergleich.m4a`). Lass Bericht und Audiodatei zusammen.
+**Anhören:** Gibst du das Video oder Audio mit an, ist jede Zeit im Bericht anklickbar und spielt ab 1,5 s vor der Stelle. Bei einem Video legt die Workbench neben den Bericht eine kleine Tonspur (`<Video>.mp4.vergleich.m4a`). Lass Bericht und Audiodatei zusammen.
 
 Tipp: Stelle *Endung Rede* auf `.{model}.srt` (*Einstellungen → Audio & Ausgabe*). Dann schreibt jedes Modell seine eigene SRT.
 

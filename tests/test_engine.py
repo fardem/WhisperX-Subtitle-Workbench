@@ -2,6 +2,7 @@
 
 import contextlib
 import dataclasses
+import errno
 import os
 import subprocess
 import sys
@@ -143,6 +144,16 @@ def test_only_a_very_long_recording_is_aligned_in_passes(monkeypatch, tmp_path, 
     assert seen == [passes]
 
 
+def test_a_very_long_recording_is_tried_again_with_free_memory(monkeypatch, tmp_path):
+    eng, tries = engine(), []
+    eng._device, eng.unload = "cuda", lambda keep=(): tries.append(keep)
+    (tmp_path / "s.lyric.txt").write_text("a", encoding="utf-8")
+    monkeypatch.setattr(core, "load_audio", lambda *a: np.zeros((core.LYRICS_WHOLE + 1) * core.SAMPLE_RATE, np.float32))
+    eng.align_lyrics = lambda audio, lines, chunked: ([], []) if tries else oom()
+    eng._song_words(tmp_path / "s.wav", tmp_path / "s.lyric.txt")
+    assert tries == [("mms",)]
+
+
 # ─── Models: language detection, full memory, downloads ───────────────────────
 
 class Whisper:
@@ -216,6 +227,51 @@ def test_full_memory_for_the_word_times_repeats_only_that_step(whisperx):
     whisperx.align = align
     result, _ = eng.transcribe(SILENCE, GERMAN)
     assert whisper_loaded == [True, False] and len(calls) == 1 and result["model"] == eng.cfg.model
+
+
+def test_full_memory_for_the_align_model_repeats_only_that_step(whisperx):
+    calls, whisper_loaded = [], []
+    model = Whisper(calls)
+    eng, ref = loaded(model), weakref.ref(model)
+    eng._align = {}
+    del model
+
+    def load(**kw):
+        whisper_loaded.append(ref() is not None)
+        if ref():
+            raise RuntimeError("CUDA out of memory")
+        return "model", {}
+    whisperx.load_align_model, whisperx.align = load, lambda *a, **kw: make_result("Hallo Welt.")
+    eng.transcribe(SILENCE, GERMAN)
+    assert whisper_loaded == [True, False] and len(calls) == 1
+
+
+@pytest.mark.parametrize("error, on_disk, message", [
+    ("CUDA failed with error out of memory", True, "Graphics memory"),
+    ("ConnectionError", False, "could not be downloaded")])
+def test_first_use_of_a_model_names_the_real_error(whisperx, monkeypatch, error, on_disk, message):
+    monkeypatch.setitem(sys.modules, "whisperx.asr", types.ModuleType("whisperx.asr"))
+    eng, disk, tries = loaded(), [False], []
+    monkeypatch.setattr(core, "model_on_disk", lambda name: disk[0])
+
+    def load(*a, **kw):
+        tries.append(1)
+        disk[0] = on_disk
+        raise RuntimeError(error)
+    whisperx.load_model = load
+    with pytest.raises(core.ToolError, match=message):
+        eng._oom_retry(lambda: eng.whisper("large-v3"), keep=("whisper",))
+    assert len(tries) == (2 if on_disk else 1)
+
+
+def test_a_word_ends_with_its_last_letter_and_not_after_the_silence(whisperx):
+    result = make_result("Hallo.")
+    word = result["segments"][0]["words"][0]
+    word.update(start=0.0, end=7.0)
+    result["segments"][0]["chars"] = [{"char": c, "start": 0.1 * i, "end": 0.1 * i} for i, c in enumerate("Hallo")]
+    whisperx.align = lambda *a, **kw: result
+    aligned, _ = loaded(Whisper([])).transcribe(SILENCE, GERMAN)
+    assert aligned["segments"][0]["words"][0]["end"] < 1
 
 
 def test_a_failed_download_is_an_error_and_is_tried_again(whisperx):
@@ -292,6 +348,30 @@ def test_characters_missing_in_the_encoding_give_utf8(job):
     (job.media / "a.srt").write_text("old", encoding="utf-8")
     job(encoding="cp1252")
     assert "Ağaç" in (job.media / "a.srt").read_text("utf-8")
+    assert sum(".bak" in line for line in job.log) == 1
+
+
+def test_a_backup_name_fits_into_a_windows_path(tmp_path, monkeypatch):
+    srt = tmp_path / ("a" * 60 + ".srt")
+    srt.write_text("old", encoding="utf-8")
+    monkeypatch.setattr(core, "MAX_PATH", len(str(srt)) + 5)
+    bak = core.keep_changed(srt, ["new"])
+    assert len(str(bak)) == core.MAX_PATH and bak.suffix == ".bak" and bak.read_text("utf-8") == "old"
+
+
+@pytest.mark.parametrize("error, written", [(errno.ENOENT, "new"), (errno.ENOSPC, "old")])
+def test_without_a_temporary_file_the_target_is_written_unless_the_disk_is_full(tmp_path, monkeypatch, error, written):
+    srt, real = tmp_path / "a.srt", Path.write_bytes
+    srt.write_text("old", encoding="utf-8")
+
+    def write_bytes(self, data):
+        if self.suffix == ".tmp":
+            raise OSError(error, "refused")
+        return real(self, data)
+    monkeypatch.setattr(Path, "write_bytes", write_bytes)
+    with contextlib.nullcontext() if written == "new" else pytest.raises(OSError):
+        core.write_whole(srt, b"new")
+    assert srt.read_text("utf-8") == written
 
 
 def test_no_text_is_an_error_and_keeps_the_srt(job, monkeypatch):

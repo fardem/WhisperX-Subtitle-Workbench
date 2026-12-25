@@ -175,6 +175,29 @@ GREY   = "#5f5f64"
 ORANGE = "#b35c00"
 
 
+def monitor_area(widget, x: int, y: int) -> tuple[int, int, int, int]:
+    """(left, top, right, bottom) of the monitor at x, y without the taskbar; elsewhere of the whole desktop."""
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class Info(ctypes.Structure):
+                _fields_ = [("size", wintypes.DWORD), ("monitor", wintypes.RECT), ("work", wintypes.RECT),
+                            ("flags", wintypes.DWORD)]
+            user32, info = ctypes.WinDLL("user32"), Info(ctypes.sizeof(Info))
+            user32.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
+            user32.MonitorFromPoint.restype = wintypes.HMONITOR
+            user32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.c_void_p]
+            monitor = user32.MonitorFromPoint(wintypes.POINT(x, y), 2)       # 2 = the nearest one
+            if user32.GetMonitorInfoW(monitor, ctypes.byref(info)):
+                return info.work.left, info.work.top, info.work.right, info.work.bottom
+        except Exception:
+            pass
+    left, top = widget.winfo_vrootx(), widget.winfo_vrooty()
+    return left, top, left + widget.winfo_vrootwidth(), top + widget.winfo_vrootheight() - 40
+
+
 class Tooltip:
     """Explanation shown when the mouse rests on a control."""
     DELAY = 450
@@ -205,11 +228,11 @@ class Tooltip:
                  padx=9, pady=7).pack()
         tw.update_idletasks()
         w, h = tw.winfo_reqwidth(), tw.winfo_reqheight()
-        x, y = self.w.winfo_pointerx() + 16, self.w.winfo_pointery() + 20
-        left, top = tw.winfo_vrootx(), tw.winfo_vrooty()        # all monitors; winfo_screenwidth is the primary one
-        x = min(x, left + tw.winfo_vrootwidth() - w - 8)
-        if y + h > top + tw.winfo_vrootheight() - 40:
-            y = self.w.winfo_pointery() - h - 12
+        px, py = self.w.winfo_pointerxy()
+        left, top, right, bottom = monitor_area(tw, px, py)
+        x, y = min(px + 16, right - w - 8), py + 20
+        if y + h > bottom:
+            y = py - h - 12
         tw.geometry(f"+{max(x, left)}+{max(y, top)}")
         tw.deiconify()
         self.job = self.w.after(30000, self._hide)      # never stay forever
@@ -817,18 +840,18 @@ class App(BaseTk):
         self.add_files(files)
 
     def _remove_selected(self):
-        if self._running() or not self._may_release(self.tree.selection()):
-            return
-        for iid in self.tree.selection():
-            self.tree.delete(iid)
-            self.items.pop(iid, None)
-        self._update_resolve_ui()
+        self._remove(self.tree.selection())
 
     def _clear(self):
-        if self._running() or not self._may_release():
+        self._remove(self.tree.get_children())
+
+    def _remove(self, iids):
+        if self._running() or not self._ask_release(iids) or self._running():   # may have started meanwhile
             return
-        self.tree.delete(*self.tree.get_children())
-        self.items.clear()
+        self._release_jobs(iids)
+        for iid in iids:
+            self.tree.delete(iid)
+            self.items.pop(iid, None)
         self._update_resolve_ui()
 
     def _set_state(self, iid, state, text, tag=None):
@@ -1279,9 +1302,11 @@ class App(BaseTk):
         elif cfg.menu_timeout > 0 and self.countdown is None:
             self._start_countdown(cfg.menu_timeout)
 
+    def _waiting(self) -> list:
+        return [i for i in self.auto if i in self.items and self.items[i]["state"] == "wait"]
+
     def _auto_start(self):
-        iids = [i for i in self.auto if i in self.items and self.items[i]["state"] == "wait"]
-        if iids:
+        if iids := self._waiting():
             self.start(iids)
 
     def _notify(self):
@@ -1368,6 +1393,8 @@ class App(BaseTk):
         elif self._running():
             messagebox.showinfo(title, T("set.update_running", new=release["version"]), parent=parent)
         elif messagebox.askyesno(title, T("set.update_ask", new=release["version"], old=VERSION), parent=parent):
+            if not self._ask_release() or self._running():
+                return
             try:
                 subprocess.Popen(f'cmd /s /c ""{HERE / "install.bat"}""', cwd=str(HERE),
                                  creationflags=subprocess.CREATE_NEW_CONSOLE)
@@ -1391,19 +1418,20 @@ class App(BaseTk):
         if time.monotonic() < self._next_job_check:
             return
         self._next_job_check = time.monotonic() + 1
+        dropped = False
         for iid, it in self.items.items():
             if it.get("job") and not it.get("handed") and it["state"] in ("wait", "done") and not it["job"].alive():
                 self._set_state(iid, "cancel", T("resolve.status_cancelled"))
+                dropped = True
+        if dropped and self.countdown is not None and not self._waiting():
+            self._stop_countdown(silent=True)
+            self.l_status.config(text=T("resolve.status_cancelled"))
 
-    def _may_release(self, iids=None) -> bool:
-        """Before the window closes or rows go: ask, then tell the plugin how to go on."""
-        jobs = self._open_jobs(iids)
-        if jobs and not messagebox.askyesno(APP_NAME, T("resolve.ask_release"), parent=self):
-            return False
-        self._release_jobs(jobs)
-        return True
+    def _ask_release(self, iids=None) -> bool:
+        return not self._open_jobs(iids) or messagebox.askyesno(APP_NAME, T("resolve.ask_release"), parent=self)
 
     def _release_jobs(self, iids=None):
+        """Before the window closes or rows go: tell the plugin how to go on."""
         for iid in self._open_jobs(iids):
             self._resolve_progress(iid, "cancelled", reason="closed")
 
@@ -1677,8 +1705,10 @@ class App(BaseTk):
             return
         if self._running():
             self._release_jobs()
-        elif not self._may_release():
+        elif not self._ask_release():
             return
+        else:
+            self._release_jobs()
         self.destroy()
         os._exit(0)     # do not wait for running GPU work
 
@@ -1771,9 +1801,10 @@ class SettingsDialog(tk.Toplevel if tk else object):
         ttk.Button(bar, text=T("set.save"), style="Accent.TButton", command=self._save).pack(side="right")
         ttk.Button(bar, text=T("main.cancel"), command=self.destroy).pack(side="right", padx=8)
         self.update_idletasks()
-        h = min(max(int(660 * s), self.winfo_reqheight()), self.winfo_screenheight() - int(80 * s))
-        top = self.winfo_vrooty()
-        y = max(top, min(app.winfo_rooty() + 30, top + self.winfo_vrootheight() - h - int(80 * s)))
+        _, top, _, bottom = monitor_area(self, app.winfo_rootx() + 50, app.winfo_rooty() + 30)
+        bottom -= int(40 * s)                  # title bar
+        h = min(max(int(660 * s), self.winfo_reqheight()), bottom - top)
+        y = max(top, min(app.winfo_rooty() + 30, bottom - h))
         self.geometry(f"{int(900 * s)}x{h}+{app.winfo_rootx() + 50}+{y}")
         self.bind("<Escape>", lambda e: self.destroy())
         self.grab_set()

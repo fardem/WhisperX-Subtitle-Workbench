@@ -149,7 +149,7 @@ The report also contains:
 - **Spelling only:** differences in punctuation or upper/lower case, which do not count as errors.
 - **Full text:** the whole text with all deviations marked.
 
-**Listen:** if you add the video or audio, every time in the report is clickable and plays from 1.5 s before the passage. For a video the Workbench creates a small audio track next to the report (`<video>.compare.m4a`). Keep the report and the audio file together.
+**Listen:** if you add the video or audio, every time in the report is clickable and plays from 1.5 s before the passage. For a video the Workbench creates a small audio track next to the report (`<video>.mp4.compare.m4a`). Keep the report and the audio file together.
 
 Tip: set *Speech suffix* to `.{model}.srt` (*Settings → Audio & output*). Then every model writes its own SRT.
 

@@ -567,7 +567,7 @@
     "lyrics_clip_song": "Şarkı: {name}",
     "lyrics_clip_speed": "{name} %{pct} hızla oynuyor: zamanlar dönüştürülür. Speed ramp varsa zamanlar tutmaz.",
     "lyrics_no_clip": "Aralıktaki hiçbir ses klibinin kaynak dosyasının yanında şarkı sözü dosyası (<ad>{suffix}) yok. Kontrol edilen klipler: {n} ({names})",
-    "lyrics_none_in_range": "Şarkı sözlerinin hiçbir kelimesi render edilen aralıkta değil.",
+    "lyrics_none_in_range": "Şarkı sözlerinin hiçbir kelimesi işin aralığında değil.",
     "srt_kept": "Mevcut {name} şu adla saklandı: {kept}"
   },
   "rep": {
@@ -766,7 +766,7 @@
     "btn_no": "Hayır",
     "btn_ok": "Tamam",
     "btn_import_anyway": "Yine de içe aktar",
-    "ready": "Hazır. “Yazıya dök”, zaman çizelgesinin sesini render edip Workbench'e verir. Sonuç ilk boş altyazı izine yerleşir.",
+    "ready": "Hazır. “Yazıya dök”, zaman çizelgesinin sesini Workbench'e verir. Sonuç ilk boş altyazı izine yerleşir.",
     "not_installed": "Bu eklenti henüz kurulmadı. Workbench'ten kurun: Ayarlar → DaVinci Resolve → Eklentiyi kur / güncelle.",
     "no_io": "DaVinci Resolve'un bu sürümü betiklerin dosya okuyup yazmasına izin vermiyor. “Yazıya dök” için DaVinci Resolve Studio gerekir; “SRT içe aktar …” yine de çalışır.",
     "no_workbench": "Workbench şurada bulunamadı: {path}. Eklentiyi Workbench'ten yeniden kurun (Ayarlar → DaVinci Resolve).",

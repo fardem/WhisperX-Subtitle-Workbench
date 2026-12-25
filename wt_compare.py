@@ -384,6 +384,13 @@ def _errors(hyp: list[Token], ref: list[Token]) -> Errors:
 
 def _ref_offset(hyp: list[Token], ref: list[Token]) -> float:
     """Seconds the reference is later than the file, 0 = same times or too few equal words."""
+    if not hyp or not ref:
+        return 0.0
+    # The given times first: text alone finds the first of several choruses.
+    near = [t for t in hyp if ref[0].time - OFFSET_MIN <= t.time <= ref[-1].time + OFFSET_MIN]
+    fits = sum(abs(p.time - q.time) <= OFFSET_MIN for p, q in _equal_pairs(_opcodes(ref, near), ref, near))
+    if fits >= 0.5 * len(ref):
+        return 0.0
     pairs = _equal_pairs(_difflib_ops(ref, hyp), ref, hyp)
     if len(pairs) < max(5, 0.3 * len(ref)):
         return 0.0
@@ -971,10 +978,11 @@ def write_report(rep: Report, *args) -> Path:
 def report_name(path_a, path_b) -> Path:
     A, B = Path(path_a), Path(path_b)
     a, b = A.stem, B.stem
-    if len(a) + len(b) > NAME_MAX:           # the common beginning only once, and shortened
+    part = NAME_MAX // 4
+    if len(a) + len(b) > NAME_MAX:           # the common beginning only once, and without its middle
         cut = re.match(r"(.*[ ._-])?", os.path.commonprefix([a, b])).end()
-        head = a[:cut] if cut <= NAME_MAX // 2 else a[:NAME_MAX // 2] + "… "
-        a, b = head + a[cut:][:NAME_MAX // 4], b[cut:][:NAME_MAX // 4]
+        head = a[:cut] if cut <= 2 * part else a[:part] + "…" + a[cut - part:cut]
+        a, b = head + a[cut:][:part], b[cut:][:part]
     return A.with_name(f"{a} vs {b}{T('rep.file_suffix')}.html")
 
 

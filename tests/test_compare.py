@@ -93,6 +93,20 @@ def test_shifted_reference(tmp_path, shift, part):
     assert cmp.fmt_time(abs(shift)) in cmp.write_report(rep, tmp_path / "r.html").read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize("shift", [0, 3600])
+def test_reference_of_the_last_chorus(tmp_path, shift):
+    chorus = "wir singen heute alle zusammen dieses alte lied noch einmal"
+    verses = [(20 * n, 20 * n + 6, " ".join(f"v{n}{c}" for c in "abcdefghijkl")) for n in range(1, 9) if n not in (1, 4, 7)]
+    sung = [(20 * n, 20 * n + 6, chorus.replace("alte", "kalte") if n == 7 else chorus) for n in (1, 4, 7)]
+    a = write_srt(tmp_path / "a.srt", sorted(verses + sung))
+    r = write_srt(tmp_path / "r.srt", [(140 + shift, 146 + shift, chorus)])
+    rep = cmp.compare(a, path_ref=r)
+    if not shift:
+        assert rep.ref_offset == 0 and rep.wer_a == pytest.approx(0.1)
+    else:
+        assert rep.ref_offset > 3000
+
+
 def test_unshifted_reference_keeps_its_times(tmp_path):
     a = write_srt(tmp_path / "a.srt", cues(WORDS))
     rep = cmp.compare(a, path_ref=write_srt(tmp_path / "r.srt", cues(WORDS, 2)))
@@ -160,6 +174,9 @@ def test_long_names_are_shortened(tmp_path):
     a, b = (cmp.report_name(tmp_path / f"{stem}.{x}.srt", tmp_path / f"{stem}.{y}.srt").name
             for x, y in (("small", "large-v3"), ("small", "turbo")))
     assert len(a) < 160 and a != b and "small vs large-v3" in a
+    long = "2026-03-14 Konferenz fuer Untertitelung und Barrierefreiheit - Saal 2 Teil {} {}.srt"
+    one, two = (cmp.report_name(long.format(n, "large"), long.format(n, "large-v3-turbo")) for n in (1, 2))
+    assert one != two
     assert cmp.report_name("Rede.a.srt", "Rede.b.srt").name.startswith("Rede.a vs Rede.b")
 
 

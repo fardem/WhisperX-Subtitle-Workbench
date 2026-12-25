@@ -151,7 +151,7 @@ Rapor ayrıca şunları içerir:
 - **Yalnızca yazım:** noktalama veya büyük/küçük harf farkları; hata sayılmaz.
 - **Tam metin:** tüm farkları işaretlenmiş metnin tamamı.
 
-**Dinle:** Video veya sesi de verirseniz rapordaki her zaman tıklanabilir olur ve yeri 1,5 sn önceden çalar. Video için Workbench raporun yanına küçük bir ses izi koyar (`<video>.karsilastirma.m4a`). Raporu ve ses dosyasını birlikte tutun.
+**Dinle:** Video veya sesi de verirseniz rapordaki her zaman tıklanabilir olur ve yeri 1,5 sn önceden çalar. Video için Workbench raporun yanına küçük bir ses izi koyar (`<video>.mp4.karsilastirma.m4a`). Raporu ve ses dosyasını birlikte tutun.
 
 İpucu: *Konuşma uzantısı* değerini `.{model}.srt` yapın (*Ayarlar → Ses ve çıktı*). O zaman her model kendi SRT'sini yazar.
 

@@ -1,5 +1,6 @@
 """Settings and comparison dialog in a real window; skipped without a display."""
 
+import re
 import shutil
 
 import pytest
@@ -71,7 +72,7 @@ def test_dialog_ends_above_the_taskbar(app):
     app.update()
     dlg = wt.SettingsDialog(app)
     dlg.update()
-    assert dlg.winfo_rooty() + dlg.winfo_height() <= dlg.winfo_screenheight() - 40
+    assert dlg.winfo_rooty() + dlg.winfo_height() <= wt.monitor_area(dlg, 30, 30)[3]
 
 
 @pytest.mark.parametrize("make", [wt.SettingsDialog, wt.CompareDialog])
@@ -98,13 +99,27 @@ def test_second_return_does_not_start_a_second_comparison(app, tmp_path, monkeyp
 def test_tooltip_stays_on_the_monitor_of_the_mouse(app, monkeypatch):
     """Second monitor on the right: the primary one is 1920 wide, all of them 3840."""
     label = tk.Label(app)
-    monkeypatch.setattr(label, "winfo_pointerx", lambda: 2351)
-    monkeypatch.setattr(label, "winfo_pointery", lambda: 300)
-    for name, value in (("winfo_vrootwidth", 3840), ("winfo_vrootheight", 1080), ("winfo_vrootx", 0),
-                        ("winfo_vrooty", 0), ("winfo_screenwidth", 1920), ("winfo_screenheight", 1080)):
-        monkeypatch.setattr(tk.Toplevel, name, lambda self, v=value: v)
+    monkeypatch.setattr(label, "winfo_pointerxy", lambda: (2351, 300))
+    monkeypatch.setattr(wt, "monitor_area", lambda w, x, y: (1920, 0, 3840, 1040) if x >= 1920 else (0, 0, 1920, 1040))
     tip = wt.Tooltip(label, "text")
     places = []
     monkeypatch.setattr(tk.Toplevel, "geometry", lambda self, g=None: places.append(g))
     tip._show()
     assert places == ["+2367+320"]
+
+
+def test_window_places_use_the_monitor_not_the_whole_desktop(app, monkeypatch):
+    """A taller second monitor on the right; the primary one ends at 1920 × 1040 above the taskbar."""
+    asked = []
+    monkeypatch.setattr(wt, "monitor_area", lambda w, x, y: asked.append((x, y)) or (0, 0, 1920, 1040))
+    label, places = tk.Label(app), []
+    monkeypatch.setattr(label, "winfo_pointerxy", lambda: (1800, 1000))
+    monkeypatch.setattr(tk.Toplevel, "winfo_reqwidth", lambda self: 478)
+    monkeypatch.setattr(tk.Toplevel, "winfo_reqheight", lambda self: 124)
+    monkeypatch.setattr(tk.Toplevel, "geometry", lambda self, g=None: places.append(g))
+    wt.Tooltip(label, "text")._show()
+    assert asked == [(1800, 1000)] and places == ["+1434+864"]
+    monkeypatch.setattr(app, "winfo_rooty", lambda: 900)
+    wt.SettingsDialog(app)
+    height, y = map(int, re.match(r"\d+x(\d+)\+\d+\+(\d+)", places[-1]).groups())
+    assert y + height <= 1040 - int(40 * app.scale)

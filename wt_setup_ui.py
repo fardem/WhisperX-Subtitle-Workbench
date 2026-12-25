@@ -358,7 +358,7 @@ class InstallWindow(Wizard):
         super().__init__(T("setup.title_install", app=s.APP_NAME))
         self.source = source
         self.target, self.mode = choose_target(source)
-        self.resume = resume
+        self.resume, self.online = resume, not resume
         self.proc = None
         self.a: dict = {}
         self.choices: dict = {}
@@ -368,7 +368,7 @@ class InstallWindow(Wizard):
     def start_analysis(self):
         self.checking(T("setup.checking"))
         self.log(f"{s.APP_NAME} {s.read_version(self.source)} · {self.source} → {self.target} ({self.mode})")
-        self.background(lambda: analyse_install(self.source, self.target, self.mode, online=not self.resume),
+        self.background(lambda: analyse_install(self.source, self.target, self.mode, online=self.online),
                         self.analysed)
 
     def analysed(self, a):
@@ -757,6 +757,7 @@ class InstallWindow(Wizard):
             s.write_state(self.target, previous_version=None, pending=None)
             self.source, self.mode = self.target, "inplace"
             self.a["target_version"] = ""
+            self.resume = self.online = False       # overview, without the version that has just failed
             self.start_analysis()
 
 
@@ -1045,7 +1046,7 @@ def install_report(r: dict, a: dict, source: Path, target: Path) -> list[tuple[s
         out.append(("⚠", w))
     if r.get("ffmpeg_new") and a.get("resolve"):
         out.append(("•", T("setup.done_hint_resolve")))
-    ready = a.get("scenario") and a["scenario"].code == "ok" or Path(a.get("model", "")).is_dir()
+    ready = a.get("scenario") and a["scenario"].code in ("ok", "changes") or Path(a.get("model", "")).is_dir()
     if not r.get("model_done") and not ready:
         out.append(("•", T("setup.done_hint_model", model=a.get("model", ""))))
     if a.get("resolve") and not r.get("plugin_done") and not a.get("plugin"):

@@ -11,6 +11,9 @@ local MOCK = { calls = {}, page = "edit", renders = {}, presets = { "Default" },
                saved = 0, playing = false, version = "21.1.2.10" }
 _G.MOCK = MOCK
 
+-- Without ffi the plugin starts the Workbench with os.execute, which the test records, not with ShellExecuteA.
+package.loaded.ffi, package.preload.ffi = nil, function() error("no ffi in the tests") end
+
 local function record(name, ...)
   MOCK.calls[#MOCK.calls + 1] = { name, ... }
 end

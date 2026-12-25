@@ -6,7 +6,7 @@ import shutil
 import pytest
 
 import wt_core as core
-from helpers import ROOT
+from helpers import ROOT, open_window
 
 wt = pytest.importorskip("whisper_tool")
 tk = pytest.importorskip("tkinter")
@@ -14,10 +14,7 @@ tk = pytest.importorskip("tkinter")
 
 @pytest.fixture
 def app(tmp_path):
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display")
+    root = open_window(tk.Tk)
     root.ini_path = tmp_path / "whisper_tool.ini"
     shutil.copy(ROOT / "whisper_tool.example.ini", root.ini_path)
     root.cfg, root.scale = core.Config(root.ini_path), 1.0

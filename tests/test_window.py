@@ -9,7 +9,7 @@ import pytest
 import wt_core as core
 import wt_i18n as i18n
 import wt_resolve as wr
-from helpers import ROOT
+from helpers import ROOT, open_window
 
 tk = pytest.importorskip("tkinter")
 wt = pytest.importorskip("whisper_tool")
@@ -18,10 +18,7 @@ APPS = []          # kept until the end: a worker thread of a later test must no
 
 @pytest.fixture
 def window(tmp_path, monkeypatch):
-    try:
-        tk.Tk().destroy()
-    except tk.TclError as e:
-        pytest.skip(f"no display: {e}")
+    open_window(tk.Tk).destroy()
     ran, awake, boxes = [], [], []
 
     def process(self, path, opts):
@@ -57,7 +54,7 @@ def window(tmp_path, monkeypatch):
                 path.write_text(text, encoding="utf-8")
                 core.save_ini(path, {(section, key): str(value)})
                 text = path.read_text(encoding="utf-8")
-        app = wt.App(tmp_path / "whisper_tool.ini", [str(f) for f in files], auto_start)
+        app = open_window(lambda: wt.App(tmp_path / "whisper_tool.ini", [str(f) for f in files], auto_start))
         APPS.append(app)
         app.ran, app.awake, app.boxes, app.fake = ran, awake, boxes, app_state
         app.log_of = lambda: app.log_text.get("1.0", "end")

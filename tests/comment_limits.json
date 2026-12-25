@@ -20,11 +20,11 @@
     "long_blocks": 0
   },
   "tests/helpers.py": {
-    "lines": 5,
+    "lines": 6,
     "long_blocks": 0
   },
   "tests/resolve_mock.lua": {
-    "lines": 29,
+    "lines": 30,
     "long_blocks": 1
   },
   "tests/test_abbreviations.py": {

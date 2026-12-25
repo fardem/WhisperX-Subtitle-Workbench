@@ -93,6 +93,9 @@ def choose_target(source: Path) -> tuple[Path, str]:
 
 
 def analyse_install(source: Path, target: Path, mode: str, online: bool = True) -> dict:
+    git, downloaded = (target / ".git").exists(), s.read_version(source)
+    if git and mode == "copy" and s.is_installation(target):
+        source, mode = target, "inplace"          # git pull updates a clone, a download must not replace its files
     a = {"source": source, "target": target, "mode": mode}
     a["source_version"] = s.read_version(source)
     a["target_version"] = s.read_version(target) if mode == "copy" and s.is_installation(target) else ""
@@ -115,13 +118,22 @@ def analyse_install(source: Path, target: Path, mode: str, online: bool = True) 
     a["plugin"] = s.plugin_of(target)
     a["model"] = s.ini_value(target, "Whisper", "model", "large-v3")
     a["internet"] = s.internet() if online else True
-    a["release"] = None
+    a["release"] = a["git_release"] = None
+    if git and s.newer(downloaded, a["source_version"]):
+        a["git_release"] = {"version": downloaded}
     if online and a["internet"]:
         rel = s.latest_release()
         newest = max([v for v in (a["source_version"], a["target_version"]) if v] or ["0"], key=s.version_key)
         if rel and s.newer(rel["version"], newest):
-            a["release"] = rel
-    req_folder = source
+            a["git_release" if git else "release"] = rel
+    with tempfile.TemporaryDirectory(prefix="wt-update-") as tmp:
+        new = a["release"] and s.release_requirements(a["release"]["version"], tmp)
+        compare_packages(a, Path(tmp) if new else source, online)
+    return a
+
+
+def compare_packages(a: dict, req_folder: Path, online: bool):
+    target = a["target"]
     a["pins"] = s.read_pins(req_folder / "constraints.txt")
     a["venv"] = s.inspect_venv(target)
     a["state"] = s.read_state(target)
@@ -135,10 +147,13 @@ def analyse_install(source: Path, target: Path, mode: str, online: bool = True) 
             report = None
     parent = (target.parent / "venv").is_dir() and not (target / "venv").exists()
     a["scenario"] = s.classify(v, a["state"], a["pins"], a["build"], s.requirements_hash(req_folder), parent, report)
-    return a
 
 
-def blockers(a: dict) -> list[str]:
+def need_gb(a: dict, recreate: bool = False) -> int:
+    return s.DISK_GB if recreate or a["scenario"].code in ("new", "parent", "broken") else s.DISK_GB_OK
+
+
+def blockers(a: dict, recreate: bool = False) -> list[str]:
     out = []
     if a["running"]:
         out.append("running")
@@ -146,9 +161,9 @@ def blockers(a: dict) -> list[str]:
         out.append("arm")
     if not a["writable"]:
         out.append("not_writable")
-    if a["free"] < s.DISK_GB and a["scenario"].code != "ok":
+    if a["free"] < need_gb(a, recreate) and (recreate or a["scenario"].code != "ok"):
         out.append("disk_low")
-    if not a["internet"] and a["scenario"].code != "ok":
+    if not a["internet"] and (recreate or a["scenario"].code != "ok"):
         out.append("internet")
     if a["python"] is None and not a["winget"]:
         out.append("python_manual")
@@ -258,14 +273,6 @@ class Wizard(tk.Tk if tk else object):
         self._row += 1
         return var
 
-    def text_block(self, parent, text: str, height: int = 6):
-        t = tk.Text(parent, height=height, wrap="word", relief="flat", background=self.bg)
-        t.insert("1.0", text)
-        t.configure(state="disabled")
-        t.grid(row=self._row, column=0, columnspan=3, sticky="nsew", pady=(4, 0))
-        self._row += 1
-        return t
-
     def button(self, text: str, command, accent: bool = False, side: str = "right"):
         """accent: the blue button the texts refer to (a tk button: the Windows theme ignores colors of ttk)."""
         if accent:
@@ -352,6 +359,7 @@ class InstallWindow(Wizard):
         self.source = source
         self.target, self.mode = choose_target(source)
         self.resume = resume
+        self.proc = None
         self.a: dict = {}
         self.choices: dict = {}
         self.result: dict = {}
@@ -421,6 +429,8 @@ class InstallWindow(Wizard):
             self.line(f, "⚠", T("setup.update_available", new=rel["version"],
                                 old=a["target_version"] or a["source_version"]), widget=b)
             self.vars["online"] = self.check(f, T("setup.ex_update", version=rel["version"]), True, 22)
+        elif a["git_release"]:
+            self.line(f, "•", T("set.update_git", new=a["git_release"]["version"]))
 
         self.section(f, T("setup.section_pc"))
         for code in blockers(a):
@@ -432,7 +442,7 @@ class InstallWindow(Wizard):
             elif code == "gpu_no_driver":
                 widget = ttk.Button(f, text=T("setup.btn_driver"), command=lambda: open_path(s.DRIVER_URL))
             self.line(f, "✗", T(f"setup.block_{code}", path=a["target"], default=s.default_target(),
-                                free=i18n.num(a["free"], 0), need=s.DISK_GB), widget=widget)
+                                free=i18n.num(a["free"], 0), need=need_gb(a)), widget=widget)
         if a["admin"]:
             self.line(f, "⚠", T("setup.admin"))
         py = a["python"]
@@ -466,8 +476,9 @@ class InstallWindow(Wizard):
             self.line(f, "⚠", T("setup.vcredist_missing"))
             if a["winget"]:
                 self.vars["vcredist"] = self.check(f, T("setup.vcredist_winget"), True, 22)
-        if a["free"] >= s.DISK_GB:
-            self.line(f, "✓", T("setup.disk_ok", free=i18n.num(a["free"], 0)))
+        if a["free"] >= need_gb(a):
+            key = "disk_ok" if a["free"] >= s.DISK_GB else "disk_recreate"
+            self.line(f, "✓", T(f"setup.{key}", free=i18n.num(a["free"], 0), need=s.DISK_GB))
 
         self.section(f, T("setup.section_env"))
         self._scenario_lines(f)
@@ -528,11 +539,12 @@ class InstallWindow(Wizard):
     def _overview_buttons(self):
         a, sc = self.a, self.a["scenario"]
         blocked = bool(blockers(a))
+        no_recreate = "disabled" if blockers(a, recreate=True) else "normal"
         self.button(T("setup.btn_cancel"), self.destroy)
         if sc.code == "ok" and not a["release"] and a["mode"] == "inplace":
             self.button(T("setup.btn_start"), self.start_workbench, accent=True)
             self.button(T("setup.btn_repair"), lambda: self.confirm(repair=True))
-            self.button(T("setup.btn_recreate"), lambda: self.confirm(recreate=True))
+            self.button(T("setup.btn_recreate"), lambda: self.confirm(recreate=True)).configure(state=no_recreate)
             return
         key = {"new": "install", "parent": "install", "broken": "recreate", "incomplete": "continue",
                "changes": "adjust", "ok": "repair"}[sc.code]
@@ -543,7 +555,7 @@ class InstallWindow(Wizard):
             b.configure(state="disabled", background="#9db8e0")
         if sc.code in ("changes", "incomplete"):
             self.button(T("setup.btn_recreate"), lambda: self.confirm(recreate=True)).configure(
-                state="disabled" if blocked else "normal")
+                state=no_recreate)
 
     def change_folder(self):
         chosen = filedialog.askdirectory(parent=self, title=T("setup.folder_pick"), initialdir=str(self.target.parent))
@@ -623,7 +635,14 @@ class InstallWindow(Wizard):
         if messagebox.askyesno(T("setup.cancel_title"), T("setup.cancel_text"), parent=self):
             self.cancelled = True
             self.destroy()
+            if self.proc:
+                self.proc.kill()
             os._exit(1)
+
+    def running(self, proc):
+        self.proc = proc
+        if self.cancelled:
+            proc.kill()
 
     def step_state(self, st: str, icon: str):
         lbl = self.step_labels.get(st)
@@ -663,7 +682,9 @@ class InstallWindow(Wizard):
         elif result.get("restart"):
             self.restart_in_target()
         else:
+            result["old_venvs"] = sorted(self.target.glob("venv-alt-*"))
             self.result = result
+            self.protocol("WM_DELETE_WINDOW", self.close_done)
             self.done_page(result)
 
     def restart_in_target(self):
@@ -696,6 +717,7 @@ class InstallWindow(Wizard):
             self.log(f"{icon} {text}")
 
     def close_done(self):
+        self.withdraw()
         if getattr(self, "vars", {}).get("delete_old") and self.vars["delete_old"].get():
             for p in self.result.get("old_venvs", []):
                 s.remove_tree(p)
@@ -745,7 +767,7 @@ class Steps:
         self.w, self.c, self.a = w, c, w.a
         self.target: Path = w.target
         self.py = s.venv_python(self.target)
-        self.result: dict = {"system": [], "ini": {}, "warnings": [], "old_venvs": [], "before": {}, "after": {}}
+        self.result: dict = {"system": [], "ini": {}, "warnings": [], "before": {}, "after": {}}
 
     def run(self, steps: list[str]) -> dict:
         v = self.a["venv"]
@@ -769,9 +791,14 @@ class Steps:
         return self.result
 
     def sh(self, cmd, key: str, timeout=None, fatal=True) -> int:
-        rc = s.run(cmd, self.w.log, self.w.progress, timeout=timeout)
+        def log(line):
+            self.w.log(line)
+            if line.startswith("Installing collected packages"):
+                self.w.activity_text(T("setup.unpacking"))
+
+        rc = s.run(cmd, log, self.w.progress, timeout=timeout, started=None if key == "winget" else self.w.running)
         if rc != 0 and fatal:
-            raise s.SetupError(key, f"exit code {rc}")
+            raise s.SetupError(key, T("core.exit_code", code=rc))
         return rc
 
     def _lock(self):
@@ -808,13 +835,15 @@ class Steps:
             raise s.SetupError("running")
         self.target.mkdir(parents=True, exist_ok=True)
         self.w.in_ui(self.w.set_log_file, self.target / s.LOG_FILE)
-        previous = s.read_version(self.target) if s.read_manifest(self.target) else ""
+        pending = s.read_state(self.target).get("previous_version") or ""
+        previous = pending or (s.read_version(self.target) if s.read_manifest(self.target) else "")
+        s.write_state(self.target, previous_version=previous or None)
         try:
-            info = s.copy_program(src, self.target, log=self.w.log)
+            info = s.copy_program(src, self.target, log=self.w.log, previous=pending)
         except OSError as e:
             raise s.SetupError("copy", f"{e.filename}: {e.strerror}")
         s.unblock(self.target, info["copied"])
-        s.write_state(self.target, downloaded_from=str(src), previous_version=previous or None)
+        s.write_state(self.target, downloaded_from=str(src))
 
     # ── Software on the PC ──
 
@@ -859,7 +888,6 @@ class Steps:
                 os.rename(vdir, old)
             except OSError as e:
                 raise s.SetupError("in_use", f"{vdir}: {e.strerror}")
-            self.result["old_venvs"].append(old)
             self.result["before"] = {}
         py = self.a["python"]
         if py is None:
@@ -911,7 +939,8 @@ class Steps:
             return True
 
     def step_verify(self):
-        out = s._output([str(self.py), "-I", "-c", s.VERIFY], timeout=600, env=s.clean_env()) or ""
+        out = s._output([str(self.py), "-I", "-c", s.VERIFY], timeout=600, env=s.clean_env(),
+                        started=self.w.running) or ""
         line = next((x for x in out.splitlines() if x.startswith("WT-VERIFY ")), "")
         self.w.log(line or out[-2000:])
         try:
@@ -932,7 +961,7 @@ class Steps:
 
     def _task(self, *args) -> tuple[bool, object]:
         out = s._output([str(self.py), "-I", str(self.target / "wt_setup.py"), "task", *map(str, args)],
-                        timeout=3600, env=s.clean_env()) or ""
+                        timeout=3600, env=s.clean_env(), started=self.w.running) or ""
         self.w.log(out.strip()[-2000:])
         line = next((x for x in out.splitlines() if x.startswith("WT-RESULT ")), "")
         if not line:
@@ -953,14 +982,13 @@ class Steps:
         s.unblock(self.target, s.read_manifest(self.target))
         if sys.platform != "win32":
             return
-        icon = s.pythonw(self.py)
+        icon = pyw = s.pythonw(self.py)
+        script = f'"{self.target / "whisper_tool.py"}"'
         made = []
         if self.c.get("desktop", True):
-            made.append(s.create_shortcut("Desktop", s.APP_NAME, self.target / "Whisper_Tool.bat", self.target,
-                                          s.APP_NAME, icon, minimized=True))
+            made.append(s.create_shortcut("Desktop", s.APP_NAME, pyw, self.target, s.APP_NAME, icon, args=script))
         if self.c.get("startmenu", True):
-            made.append(s.create_shortcut("Programs", s.APP_NAME, self.target / "Whisper_Tool.bat", self.target,
-                                          s.APP_NAME, icon, minimized=True))
+            made.append(s.create_shortcut("Programs", s.APP_NAME, pyw, self.target, s.APP_NAME, icon, args=script))
             made.append(s.create_shortcut("Programs", T("setup.shortcut_update", app=s.APP_NAME),
                                           self.target / "install.bat", self.target, s.APP_NAME, icon))
             try:
@@ -1017,7 +1045,8 @@ def install_report(r: dict, a: dict, source: Path, target: Path) -> list[tuple[s
         out.append(("⚠", w))
     if r.get("ffmpeg_new") and a.get("resolve"):
         out.append(("•", T("setup.done_hint_resolve")))
-    if not r.get("model_done"):
+    ready = a.get("scenario") and a["scenario"].code == "ok" or Path(a.get("model", "")).is_dir()
+    if not r.get("model_done") and not ready:
         out.append(("•", T("setup.done_hint_model", model=a.get("model", ""))))
     if a.get("resolve") and not r.get("plugin_done") and not a.get("plugin"):
         out.append(("•", T("setup.done_hint_plugin")))

@@ -248,7 +248,8 @@ end
 -- ─── Project ─────────────────────────────────────────────────────────────────
 
 local P = {}
-function P:GetName() return "Test project" end
+function P:GetName() return MOCK.project_name or "Test project" end
+function P:GetUniqueId() return MOCK.project_id or "PR-1" end
 function P:GetCurrentTimeline() return MOCK.timeline and MOCK.timeline.api or nil end
 function P:GetTimelineCount() return #MOCK.timelines end
 function P:GetTimelineByIndex(i) return MOCK.timelines[i] and MOCK.timelines[i].api end

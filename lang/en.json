@@ -11,7 +11,7 @@
     "err_package_missing": [
       "The package “{name}” is missing.",
       "",
-      "Probably not the Python from the WhisperX venv was started (use Whisper_Tool.bat), or the venv is incomplete.",
+      "The Workbench was probably not started with the Python of the WhisperX venv (use Whisper_Tool.bat), or the venv is incomplete.",
       "",
       "Started with: {python}"
     ],
@@ -125,7 +125,15 @@
       "A window of an older version is still open (title “Whisper Tool”).",
       "",
       "Files dropped onto the BAT go there, not into this window. Please close the old window."
-    ]
+    ],
+    "srt_skipped": "An SRT is not transcribed: {name}",
+    "folder_empty": "No media files in the folder: {path}",
+    "same_output": "{a} and {b} write to the same file: {name}",
+    "cancelled": "Cancelled: {ok} ok",
+    "already_listed": {
+      "one": "1 file is already in the list – select it and press Start to run it again",
+      "other": "{n} files are already in the list – select them and press Start to run them again"
+    }
   },
   "status": {
     "wait": "waiting",
@@ -293,7 +301,7 @@
     "update_windows": "Version {new} is available. install.bat updates the Workbench on Windows only.",
     "update_running": "Version {new} is available. Processing is still running; update when it is done.",
     "sec_split": "1 · Splitting – which words go together into one subtitle (“Sentences” mode only)",
-    "sec_lyrics": "3 · Lyrics – own rules for song lines",
+    "sec_lyrics": "3 · Lyrics – separate rules for song lines",
     "sec_lyrics_info": "How long a song line stays is set in the main window with “Lyrics: hold line”. The settings under 1 and 2 do not apply to lyrics.",
     "sw_orphan": "Move short words after a comma into the next subtitle",
     "sw_orphan_limit": "Words of at most",
@@ -416,7 +424,7 @@
     "gpu": "Graphics card",
     "torch_cpu": "torch is a build without CUDA ({version})",
     "no_driver": "driver or graphics card not reachable",
-    "no_gpu": "No CUDA graphics card: {reason} → it would run on the CPU (very slow)",
+    "no_gpu": "No CUDA graphics card: {reason} → it runs on the CPU (very slow)",
     "torch_broken": "torch cannot be loaded: {err}"
   },
   "dnd": {
@@ -475,7 +483,15 @@
   },
   "core": {
     "ini_missing": "INI not found: {path} – using defaults",
-    "ini_broken": "INI is broken ({err}) – using defaults",
+    "ini_lines": "INI: line {lines} left out (no “=” or before the first [section]) – all other values apply",
+    "ini_ansi": "INI is not saved as UTF-8, special characters may be wrong. The next save from the Workbench writes UTF-8.",
+    "no_text": "No text recognized. No SRT was written, an existing one stays.",
+    "encoding_failed": "{name}: {encoding} lacks some characters – saved as UTF-8",
+    "write_failed": "Not saved: {path} ({err})",
+    "write_elsewhere": "Cannot write {path} ({err}) – saved as {other}",
+    "oom_failed": "Graphics memory is not sufficient. Close other programs or lower the batch in Settings → Whisper.",
+    "model_download": "First use of {name}: the model is being downloaded, this can take several minutes …",
+    "model_download_failed": "Model {name} could not be downloaded ({err}). Check the internet connection and press Start again.",
     "ini_unknown": "{entry} unknown – using {default}",
     "ini_invalid": "{entry} invalid – using {default}",
     "ffmpeg_fallback": "ffmpeg not found: {path} – using {found}",
@@ -497,15 +513,15 @@
     "align_load": "Loading align model for '{lang}' …",
     "mms_load": "Loading MMS_FA (first start: ~1.18 GB download, cached afterwards) …",
     "lang_detected": "detected: {lang} ({name})",
-    "no_rules": "no own rules",
+    "no_rules": "no rules of its own",
     "prompt_off": "off",
     "prompt_custom": "custom",
     "prompt_model_off": "off – the own model for {lang} gets no prompt",
     "asr_running": "Transcribing …",
     "align_words": "Word timestamps …",
     "lyrics_no_words": "No words found in the lyrics file",
-    "emissions": "Computing emissions …",
-    "emissions_chunked": "Graphics memory too small for the whole file – computing emissions in sections of {secs} s …",
+    "emissions": "Aligning the lyrics to the audio …",
+    "emissions_chunked": "The recording does not fit into one pass – aligning the lyrics in sections of {secs} s. Some times may be wrong.",
     "json_rebuild": "Rebuilding SRT from {name}",
     "line_not_aligned": "Line {n} not aligned: {text}",
     "audio_filtered": "Loading with filter …",
@@ -551,7 +567,8 @@
     "lyrics_clip_song": "Song: {name}",
     "lyrics_clip_speed": "{name} plays at {pct} % speed: the times are converted. With a speed ramp they do not fit.",
     "lyrics_no_clip": "No audio clip in the range has a lyrics file next to its source file (<name>{suffix}). Clips checked: {n} ({names})",
-    "lyrics_none_in_range": "No word of the lyrics lies in the rendered range."
+    "lyrics_none_in_range": "No word of the lyrics lies in the rendered range.",
+    "srt_kept": "Existing {name} kept as {kept}"
   },
   "rep": {
     "no_cues": [
@@ -579,6 +596,7 @@
     },
     "shared_title": "Errors that {a} and {b} share",
     "shared_intro": "Blue-purple = as in A and in B · green = what would be correct. A different beam or model often does not change these errors – the prompt (names/terms) and replacements help here.",
+    "sg_elsewhere": "Is correct elsewhere – therefore not in the copy field",
     "short_word": "Short word – check that it is never correct elsewhere",
     "sg_wrong": "recognized",
     "sg_right": "correct",
@@ -642,6 +660,7 @@
     "banner_shared": "A and B share {n} of these errors (see “Errors in both”) – the difference between A and B does not change them.",
     "banner_a": "<b>{wer} errors</b> compared to the reference – {n} of {words} words.",
     "banner_noref": "Without a reference the report only shows <b>where</b> A and B differ – not who is right. For that, add a corrected SRT as reference (5–10 minutes are enough).",
+    "ref_offset": "The reference was shifted by {val} (e.g. by the start timecode of the timeline). The shift has been subtracted.",
     "ref_span": "Error rate only within the reference range: {t0} – {t1} ({n} words).",
     "card_similarity": "word agreement {a}↔ {b}",
     "card_diffs": {
@@ -660,7 +679,7 @@
     "listen_hint": "click a time – plays from 1.5 s before",
     "play_error": "The file cannot be played here (moved or format not supported).",
     "h1": "Text comparison",
-    "intro": "Only the plain text counts – timestamps, numbers and line breaks do not matter.",
+    "intro": "Only the plain text counts – timestamps, cue numbers and line breaks do not matter.",
     "colors": "Same colors everywhere: {a} blue · {b} purple · {r} green (correct).",
     "file_suffix": ".compare",
     "n_diffs": {
@@ -721,7 +740,7 @@
     },
     "fast_cue": "too fast: {cps} characters/s",
     "log_job_options": "From the DaVinci Resolve plugin: {lang} · {mode} · {filter} · {layout} · {smooth}",
-    "layout": "{chars} characters in {lines} lines",
+    "layout": "{chars} characters, lines: {lines}",
     "filter_on": "audio filter on",
     "filter_off": "audio filter off",
     "smooth_on": "Flickerfree on",
@@ -731,7 +750,11 @@
     "prompt_ini": "prompt per language",
     "prompt_custom": "custom prompt",
     "prompt_none": "no prompt",
-    "log_job_lyrics": "From the DaVinci Resolve plugin: {mode} · audio clips in the range: {n}"
+    "log_job_lyrics": "From the DaVinci Resolve plugin: {mode} · audio clips in the range: {n}",
+    "ask_release": [
+      "A job from DaVinci Resolve is not handed over yet. Afterwards it has to be transcribed again.",
+      "Continue anyway?"
+    ]
   },
   "plugin": {
     "title": "WhisperX Subtitles",
@@ -756,7 +779,10 @@
     "starting": "Preparing the audio …",
     "busy_render": "DaVinci Resolve is rendering another job. Wait until it is finished, then try again.",
     "rendering": "Rendering the audio … {pct}",
-    "render_failed": "The audio could not be rendered: {why}",
+    "render_failed": [
+      "The audio could not be rendered: {why}",
+      "Details in Workspace → Console."
+    ],
     "render_incomplete": "the render job stopped at {pct} %",
     "render_no_wav": "Resolve reports success, but the audio file is missing or empty: {path}",
     "err_setting": "Resolve did not accept the render setting “{key}”.",
@@ -774,10 +800,13 @@
     ],
     "hint_changes": "Changes to the timeline in the transcribed range can make the subtitles no longer fit.",
     "job_gone": "The job folder was removed – there is nothing to import.",
-    "end_changed": "The timeline has changed since the audio was rendered (end frame {old} → {new}). The subtitles may no longer fit. Import anyway?",
+    "end_changed": "The timeline has changed since the job was started (end frame {old} → {new}). The subtitles may no longer fit. Import anyway?",
     "import_skipped": "Not imported. The SRT stays here: {path}",
     "importing": "Importing the subtitles …",
-    "import_failed": "Import failed ({why}).",
+    "import_failed": [
+      "Import failed ({why}).",
+      "Details in Workspace → Console."
+    ],
     "not_active": "Subtitle track {track} could not be activated – nothing was imported.",
     "not_placed": "Resolve placed nothing on subtitle track {track}. Is the track locked? Details in Workspace → Console.",
     "placed": "Done: {n} subtitles on subtitle track {track} “{name}”.",
@@ -805,8 +834,8 @@
     "mode_sentence": "Sentences",
     "mode_word": "Word by word",
     "mode_raw": "Raw",
-    "waiting_do": "Transcribe there and press “Hand over to DaVinci”.",
-    "wb_queued": "Workbench: job taken over, waiting for the start.",
+    "waiting_do": "The Workbench is starting …",
+    "wb_queued": "Workbench: job taken over. It starts with “Start” or after the running file.",
     "wb_countdown": "Workbench: automatic start in {n} s.",
     "wb_loading": "Workbench: loading audio and model …",
     "wb_asr": "Workbench: transcription {pct} %",
@@ -827,7 +856,17 @@
     "err_numbers": "Chars needs a whole number from {chars_lo} to {chars_hi}, lines one from {lines_lo} to {lines_hi}.",
     "count_off": "Resolve placed {placed} subtitles on ST{track}, the SRT has {cues}. Please check the track.",
     "mode_lyrics": "Lyrics – song lines",
-    "mode_lyrics_word": "Lyrics – word by word"
+    "mode_lyrics_word": "Lyrics – word by word",
+    "wb_closed": [
+      "The Workbench was closed or the job was removed from its list. To go on, start the Workbench and drop this file into its window:",
+      "{path}"
+    ],
+    "done_playing": "The subtitles are ready. The import starts as soon as the playback stops.",
+    "other_project": "The subtitles are ready. Open the project “{name}” to import them.",
+    "ask_close": "The subtitles are not imported yet. Closing cancels the job and deletes its SRT with all corrections.",
+    "btn_close_anyway": "Close anyway",
+    "btn_keep_waiting": "Keep waiting",
+    "no_copy": "Resolve does not read a file again that was imported before. If the SRT was changed since, copy it to a path with plain letters only and import the copy."
   },
   "setup": {
     "title_install": "{app} – installation",
@@ -889,9 +928,10 @@
     "vcredist_missing": "Microsoft Visual C++ Runtime is missing; PyTorch needs it.",
     "vcredist_winget": "Install it with winget (Windows asks for permission)",
     "disk_ok": "{free} GB free",
+    "disk_recreate": "{free} GB free; “Create the Python environment again” needs about {need} GB.",
     "scen_new": "A new Python environment is created in the folder venv.",
     "scen_ok": "Everything is installed as tested. Nothing needs to change.",
-    "scen_parent": "The Workbench uses the Python environment {path}. The installer does not change it; it creates an own one in this folder. Whisper_Tool.bat uses the new one, and the plugin for DaVinci Resolve is installed again.",
+    "scen_parent": "The Workbench uses the Python environment {path}. The installer does not change it; it creates its own in this folder. Whisper_Tool.bat uses the new one, and the plugin for DaVinci Resolve is installed again.",
     "scen_incomplete": "The last installation was not finished (started {date}). It continues; files already downloaded are not downloaded again.",
     "scen_broken": "The Python environment in the folder venv does not work: {reason} It is created again; the old one stays as venv-alt-… until the new one works.",
     "broken_no_python": "python.exe is missing.",
@@ -942,6 +982,7 @@
     "cancel_title": "Cancel the installation",
     "cancel_text": "Cancel the installation? The next start of install.bat continues at this step.",
     "continue_in": "The installation continues in {path}.",
+    "unpacking": "Unpacking packages …",
     "progress": "{name}: {done} of {total} MB",
     "step_download": "Download version {version}",
     "step_copy": "Copy the program files to {path}",
@@ -1074,7 +1115,7 @@
       "Whole folders: drag them onto the BAT or – with drag & drop enabled – directly into the list."
     ],
     "compare": [
-      "Compares two SRT files word by word – timestamps, numbers and line breaks do not matter.",
+      "Compares two SRT files word by word – timestamps, cue numbers and line breaks do not matter.",
       "",
       "Result: an HTML report in the browser with all word differences and their time positions (to listen to), differences in punctuation/case only and – with a corrected reference – the error rate of both files.",
       "",
@@ -1118,14 +1159,14 @@
       "With a lyrics file (<name>.lyric.txt): Word by word gives one subtitle per sung word, the other modes one per song line."
     ],
     "chars": [
-      "Maximum characters of one subtitle (sentences mode only), spread over the lines: 84 in 2 lines gives up to 42 per line.",
+      "Maximum characters of one subtitle (“Sentences” mode only), spread over the lines: 84 in 2 lines gives up to 42 per line.",
       "",
       "Guidelines per line:",
       "• Netflix guideline: 42",
       "• TV/cinema: 35–42",
       "• Vertical video/shorts with large font: 20–30"
     ],
-    "lines": "Maximum lines per subtitle (sentences mode only). 1–2 is usual; more than 2 cover a lot of the picture.",
+    "lines": "Maximum lines per subtitle (“Sentences” mode only). 1–2 is usual; more than 2 cover a lot of the picture.",
     "filter": [
       "FFmpeg audio filter before transcription (speech only, lyrics stay unfiltered).",
       "",
@@ -1157,7 +1198,8 @@
     "pmode_custom": [
       "Custom prompt for this run (permanently with “Save as default”).",
       "",
-      "Tips: write in the language of the audio, keep it short, write names and terms exactly as they should appear in the subtitle. The prompt also influences style and punctuation."
+      "Tips: write in the language of the audio, keep it short, write names and terms exactly as they should appear in the subtitle. The prompt also influences style and punctuation.",
+      "Risk: with a prompt Whisper may leave out whole sentences. Use one only for rare names and look at the gap check afterwards."
     ],
     "pmode_none": "Without prompt – for comparison, or when the prompt causes errors (e.g. prompt words appear as text in silence or music).",
     "prompt_field": [
@@ -1168,13 +1210,14 @@
     "start": [
       "Starts processing: selected files – otherwise all still open – otherwise all again (e.g. with a different layout).",
       "",
-      "The models stay loaded as long as the window is open; the second run starts without loading time."
+      "The models stay loaded as long as the window is open; the second run starts without loading time.",
+      "The PC does not go to standby while files are processed."
     ],
-    "cancel": "Cancels after the current step. A running transcription cannot be stopped in the middle.",
+    "cancel": "Stops after the current batch, usually within a few seconds.",
     "shutdown": [
       "After the last file the PC shuts down. Before that a window counts down 60 seconds; Cancel there keeps the PC on.",
       "Not after Cancel in the main window, and not while a job from DaVinci Resolve is in the list.",
-      "Until then the PC does not go to standby. The log is saved as whisper_tool_shutdown.log."
+      "The log is saved as whisper_tool_shutdown.log."
     ],
     "update_check": "At the start the Workbench asks GitHub whether there is a new version, at most once a day. If there is one, the log says so. Nothing but this request is sent.",
     "update": "Asks GitHub now. For a new version the Workbench closes and install.bat installs it: program files and packages; whisper_tool.ini stays.",
@@ -1211,7 +1254,7 @@
       "bfloat16 – half precision with a larger number range, from RTX 30xx on; on older cards the Workbench uses float16",
       "float32 – full precision, slower, twice the graphics memory",
       "int8_float16 – less graphics memory, minimally less accurate",
-      "int8 – for running on the CPU"
+      "int8 – for the CPU and GTX cards"
     ],
     "batch": [
       "How many chunks (up to 30 s) are decoded at the same time on the graphics card.",
@@ -1314,10 +1357,10 @@
     "balance_lines": [
       "Spreads the words of a subtitle evenly over its lines instead of filling the first line to the limit:",
       "",
-      "“we did not see that / coming”  →  “we did not / see that coming”",
+      "“we did not see that / coming”  →  “we did not see / that coming”",
       "",
       "Prefers a break after a comma and avoids an article or preposition at the end of a line. Same words, same number of lines – the times do not change.",
-      "Sentence mode only."
+      "“Sentences” mode only."
     ],
     "line_gap": [
       "Song lines: gap to the next line when “Lyrics: hold line” (main window) extends the end – so that two lines visibly change.",
@@ -1344,12 +1387,12 @@
       "Do not use: silenceremove, atempo – they shift the timestamps."
     ],
     "speech_suffix": [
-      "Suffix of the subtitle file for speech: <name> + suffix. An existing file with the same name is overwritten.",
+      "Suffix of the subtitle file for speech: <name> + suffix. An existing file with the same name is replaced; if it differs, it is kept as <name>.srt.<date-time>.bak.",
       "",
       "Placeholders: {model} = model used, {lang} = language.",
       "Example .{model}.srt → speech.large-v3.srt or speech.whisper-large-v3-turkish-general.srt – so every model gets its own SRT, for comparing (“Compare …” in the file list)."
     ],
-    "lyrics_input": "If <name> + this suffix is next to the media file, the song text is aligned instead of transcribed (lyrics mode). One song line per line, UTF-8.",
+    "lyrics_input": "If <name> + this suffix is next to the media file, the song text is aligned instead of transcribed (lyrics mode). One song line per line, UTF-8. Lines of square brackets only, like [Chorus], are left out.",
     "lyrics_suffix": "Suffix of the lyrics subtitles: <name> + suffix.",
     "encoding": [
       "utf-8 – default, works with all current programs.",
@@ -1361,7 +1404,7 @@
       "",
       "Good: a short sentence about the content plus a list of rare names and terms in the desired spelling.",
       "Too long: only the last ~220 tokens count.",
-      "Risk: in silence or music, prompt words sometimes appear as text – then shorten it."
+      "Risk: with a prompt Whisper may leave out whole sentences. Use one only for rare names and look at the gap check afterwards."
     ],
     "lang_filler": [
       "Filler words that are removed in sentences and word-by-word modes – comma-separated, case does not matter.",
@@ -1378,7 +1421,7 @@
       "Write multi-part ones the way Whisper writes them (“e. g.” and “e.g.” are different). Ordinal numbers like “6.” in German and Turkish always stay with the next word.",
       "",
       "Not included on purpose: etc. – it often ends a sentence.",
-      "Sentence mode only."
+      "“Sentences” mode only."
     ],
     "lang_repl": [
       "Corrections for recurring misrecognitions, one per line:",
@@ -1395,11 +1438,11 @@
       "",
       "Enter it as a folder (“Folder …”) or directly as a Hugging Face name owner/model – then it is downloaded on first use (internet needed). The folder must contain model.bin and preprocessor_config.json; the system check shows whether it fits.",
       "",
-      "If the language changes between two files, the model is reloaded – sorting batches by language saves time."
+      "With a fixed language a model is reloaded only when the language changes. With “Automatic” the default model detects the language, then the own model is loaded: two loads per file."
     ],
     "lang_use_model": "Without the tick this language uses the default model. Model, precision and prompt setting stay saved.",
-    "lang_compute": "Precision for the own model of this language. “as under Whisper” takes the setting of the tab Whisper; its tooltip explains the values. Greyed out without an own model or when it is off.",
-    "lang_no_prompt": "Some fine-tunes give worse results with a prompt. With the tick the own model of this language gets no prompt, not even a custom one from the main window. The default model and the other languages keep their prompt. Greyed out without an own model or when it is off.",
+    "lang_compute": "Precision for the own model of this language. “as under Whisper” takes the setting of the tab Whisper; its tooltip explains the values. Greyed out without one or when it is off.",
+    "lang_no_prompt": "Some fine-tunes give worse results with a prompt. With the tick the own model of this language gets no prompt, not even a custom one from the main window. The default model and the other languages keep their prompt. Greyed out without one or when it is off.",
     "timeout": "Seconds until the automatic start when files were dropped onto the BAT. A click into the window stops it. 0 = never start automatically.",
     "skip": "Starts immediately without countdown – handy if the defaults always fit.",
     "live": "Shows every recognized line in the log already during transcription – like in a console window.",
@@ -1430,7 +1473,7 @@
       "Short pause: the segment stays until the next one starts – end and next start are exactly the same.",
       "Real pause: the segment stays for the set time, then the screen is empty until speech starts again.",
       "",
-      "A segment is what is shown: a word in word by word mode, a subtitle in sentence mode. Starts stay exact – every word appears exactly when it is spoken.",
+      "A segment is what is shown: a word in word by word mode, a subtitle in “Sentences” mode. Starts stay exact – every word appears exactly when it is spoken.",
       "",
       "Without the tick the SRT is exactly as spoken, e.g. for the comparison report. Lyrics have their own rules (3 · Lyrics). Recommended: hold time 1 second."
     ],
@@ -1442,7 +1485,7 @@
     "resolve_track_fast": "“WhisperX too fast” marks subtitles with more than 17 characters per second. Mode “Sentences” only.",
     "resolve_score": "“WhisperX unsure” marks words with a low score. This is the score check from the tab Speech detection; a change applies in both places.",
     "resolve_close_after": "Minimized, the Workbench keeps its models loaded. The next job then starts without loading time.",
-    "resolve_close_plugin": "After an import without errors, the plugin window in DaVinci Resolve closes after this time. The status line counts down. “OK” closes it at once, “Transcribe” or “Import SRT …” stops the countdown. Without the tick the window stays open.",
+    "resolve_close_plugin": "After an import without errors, the plugin window in DaVinci Resolve closes after this time. The status line counts down. “OK” closes it at once, “Transcribe”, “Import SRT …” or a changed selection stops the countdown. Without the tick the window stays open.",
     "resolve_close_plugin_warning": "A warning says that the number or the position of the subtitles in Resolve is not right. Without the tick the window then stays open."
   }
 }

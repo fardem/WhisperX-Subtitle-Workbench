@@ -18,7 +18,7 @@ LANGS = sorted((ROOT / "lang").glob("*.json"))
 READMES = ["README.md", "README.de.md", "README.tr.md"]
 
 # Abbreviations and names written in capitals; any other word in capitals counts as emphasis.
-ABBREV = {"AAC", "API", "APPDATA", "ASCII", "BAT", "BOM", "CPU", "CUDA", "DLL", "E402", "EBU", "FFT", "GPU",
+ABBREV = {"AAC", "API", "APPDATA", "ASCII", "BAT", "BOM", "CPU", "CUDA", "DLL", "E402", "EBU", "FFT", "GPU", "GTX", "ANSI",
           "GUI", "HTML", "IDLE", "INFO", "INI", "IPC", "JSON", "LANG", "MIT", "MMS_FA", "NTSC", "NVIDIA",
           "PATH", "R128", "RTX", "SRT", "VAD", "VLC", "WAV", "WER"}
 CAPS = re.compile(r"(?<![\w.-])[A-ZÄÖÜİŞĞÇ][A-ZÄÖÜİŞĞÇ0-9_]{2,}(?![\w-])")

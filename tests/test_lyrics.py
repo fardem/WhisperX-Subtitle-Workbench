@@ -154,3 +154,34 @@ def test_resolve_job_writes_the_lyrics_srt_next_to_the_audio(tmp_path, monkeypat
                            lyric_clips=(core.LyricClip(tmp_path / "Song.wav", 0.0, 0.0, 268.37),))
     info = eng.process(job.audio_path, opts)
     assert (info["kind"], info["output"].name, info["cues"]) == ("lyrics", "audio.lyric.srt", 3)
+
+
+# new
+def test_section_marks_are_no_song_lines(tmp_path):
+    f = tmp_path / "s.lyric.txt"
+    f.write_text("[Verse 1]\nerste zeile\n\n[Chorus] [x2]\n[oh] zweite\n(oh oh)\n[]\n", encoding="utf-8")
+    assert core.load_lyrics(f) == ["erste zeile", "[oh] zweite", "(oh oh)"]
+
+
+@pytest.mark.parametrize("second, starts", [
+    (dict(start=0.0), [0.5, 59.0, 70.0]),                        # the same clip on two tracks
+    (dict(start=0.04), [0.5, 59.0, 70.0]),                       # one frame later
+    (dict(start=10.3, src_start=10.3), [0.5, 59.0, 70.0]),        # cut inside a line, overlapping
+    (dict(start=300.0), [0.5, 59.0, 70.0, 300.5, 359.0, 370.0]),  # the song again
+])
+@pytest.mark.parametrize("mode", ["sentence", "word"])
+def test_a_song_on_two_tracks_counts_once(tmp_path, monkeypatch, second, starts, mode):
+    song = tmp_path / "s.wav"
+    (tmp_path / "s.lyric.txt").write_text("a b\nc\nd", encoding="utf-8")
+    eng, _ = song_engine(monkeypatch, [])
+    clip = lambda start, src_start=0.0: core.LyricClip(song, start, src_start, 268.37)
+    cues = eng.timeline_lyrics(core.JobOptions(mode=mode, lyric_length=600.0, lyric_clips=(clip(0.0), clip(**second))))
+    if mode == "word":
+        starts = sorted(starts + [t + 10 for t in starts if t % 100 == 0.5])
+    assert [round(c[0], 2) for c in cues] == starts
+
+
+@pytest.mark.parametrize("gap, end", [(7.5, 9.0), (8.5, 1.4)])
+def test_a_word_ends_before_a_long_gap_between_its_letters(gap, end):
+    S = lambda a, b: type("Span", (), {"start": round(a * 50), "end": round(b * 50)})()
+    assert core.word_end([S(1, 1.2), S(1.3, 1.4), S(1.4 + gap, 1.5 + gap)], 1 / 50) / 50 == pytest.approx(end, abs=.11)

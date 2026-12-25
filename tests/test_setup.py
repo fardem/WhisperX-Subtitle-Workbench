@@ -602,3 +602,150 @@ def test_uninstall_report_lists_what_stays(tmp_path, monkeypatch):
     text = ui.uninstall_report(r, plan_, folder)
     assert "2.5 GB" in text and "C:/Python313/python.exe – installed by install.bat" in text
     assert "interview.mp4" in text and "whisper_tool.ini" in text and "C:/x/venv/a.dll – in use" in text
+
+
+def test_install_report_of_a_pc_without_a_suitable_card(tmp_path):
+    ui = pytest.importorskip("wt_setup_ui")
+    r = {"ini": {"System.device": "cpu"}}
+    lines = [text for _, text in ui.install_report(r, {"model": "large-v3"}, tmp_path, tmp_path)]
+    assert any("device = cpu" in line for line in lines)
+
+
+@pytest.mark.parametrize("code, shown", [("ok", False), ("new", True)])
+def test_model_download_is_announced_only_after_a_new_installation(tmp_path, code, shown):
+    ui = pytest.importorskip("wt_setup_ui")
+    a = {"model": "large-v3", "scenario": s.Scenario(code)}
+    assert any("large-v3" in text for _, text in ui.install_report({}, a, tmp_path, tmp_path)) is shown
+    a["model"] = str(tmp_path)
+    assert ui.install_report({}, a, tmp_path, tmp_path) == []
+
+
+def analysis(monkeypatch, tmp_path, **kw):
+    ui = pytest.importorskip("wt_setup_ui")
+    target = tmp_path / "wb"
+    target.mkdir()
+    for name in ("requirements.txt", "constraints.txt", "wt_version.py"):
+        (target / name).write_text((ROOT / name).read_text(encoding="utf-8"), encoding="utf-8")
+    installed = dict(PINS, **{k: PINS[k] + "+cu128" for k in s.TORCH_PKGS})
+    monkeypatch.setattr(s, "inspect_venv", lambda f: s.VenvState(True, "", None, installed))
+    monkeypatch.setattr(s, "find_gpus", lambda: (s.parse_nvidia_smi(SMI), False))
+    monkeypatch.setattr(s, "internet", lambda: True)
+    monkeypatch.setattr(s, "latest_release", lambda: {"version": "99.0.0", "zip": "", "page": ""})
+    return ui, target
+
+
+def test_package_list_of_an_online_update_is_the_one_of_the_release(tmp_path, monkeypatch):
+    ui, target = analysis(monkeypatch, tmp_path)
+    new = (ROOT / "constraints.txt").read_text(encoding="utf-8").replace(f"numpy=={PINS['numpy']}", "numpy==1.0")
+    asked = []
+    monkeypatch.setattr(s, "_get", lambda url, timeout=15: (asked.append(url), new.encode())[1])
+    a = ui.analyse_install(target, target, "inplace")
+    assert [(c.name, c.new) for c in a["scenario"].changes] == [("numpy", "1.0")] and "/refs/tags/99.0.0/" in asked[0]
+
+    def offline(url, timeout=15):
+        raise OSError
+    monkeypatch.setattr(s, "_get", offline)
+    folders = tmp_path / "temp"
+    folders.mkdir()
+    monkeypatch.setattr(ui.tempfile, "tempdir", str(folders))
+    assert ui.analyse_install(target, target, "inplace")["scenario"].code == "ok"
+    assert list(folders.iterdir()) == []
+
+
+def test_no_update_of_a_git_clone(tmp_path, monkeypatch):
+    ui, target = analysis(monkeypatch, tmp_path)
+    (target / ".git").mkdir()
+    a = ui.analyse_install(target, target, "inplace")
+    assert a["release"] is None and a["git_release"]["version"] == "99.0.0"
+
+    source = tmp_path / "zip"
+    source.mkdir()
+    (source / "wt_version.py").write_text('VERSION = "98.0.0"\n', encoding="utf-8")
+    monkeypatch.setattr(s, "latest_release", lambda: None)
+    monkeypatch.setattr(s, "is_installation", lambda folder: True)
+    a = ui.analyse_install(source, target, "copy")
+    assert a["git_release"]["version"] == "98.0.0"
+    window = type("W", (), {"a": a})()
+    assert "copy" not in ui.InstallWindow.plan(window, {})
+
+
+def test_disk_space_depends_on_the_scenario():
+    ui = pytest.importorskip("wt_setup_ui")
+    a = dict(running=False, arm=False, writable=True, free=8, internet=True, python=object(), no_driver=False,
+             scenario=s.Scenario("changes"))
+    assert ui.blockers(a) == [] and ui.blockers(a, recreate=True) == ["disk_low"]
+    assert ui.blockers(dict(a, scenario=s.Scenario("new"))) == ["disk_low"]
+
+
+def test_second_attempt_keeps_the_backup_of_the_old_version(tmp_path, monkeypatch):
+    ui = pytest.importorskip("wt_setup_ui")
+    monkeypatch.setattr(s, "workbench_running", lambda: False)
+
+    def version(folder, number):
+        folder.mkdir()
+        (folder / "wt_files.txt").write_text("wt_version.py\na.py\n", encoding="utf-8")
+        (folder / "wt_version.py").write_text(f'VERSION = "{number}"\n', encoding="utf-8")
+        (folder / "a.py").write_text(number, encoding="utf-8")
+        return folder
+    new, target = version(tmp_path / "new", "2.0.0"), version(tmp_path / "wb", "1.0.0")
+    window = type("W", (), {"source": new, "target": target, "a": {}, "log": lambda self, m: None,
+                            "in_ui": lambda self, *a: None, "set_log_file": None})()
+    for _ in range(2):
+        ui.Steps(window, {}).step_copy()
+    assert s.read_state(target)["previous_version"] == "1.0.0"
+    s.restore_program(target, "1.0.0", log=lambda m: None)
+    assert (target / "a.py").read_text(encoding="utf-8") == "1.0.0" == s.read_version(target)
+
+
+def test_cancel_ends_the_running_process(tmp_path, monkeypatch):
+    ui = pytest.importorskip("wt_setup_ui")
+    from tkinter import messagebox
+    monkeypatch.setattr(messagebox, "askyesno", lambda *a, **kw: True)
+    monkeypatch.setattr(ui.os, "_exit", lambda code: None)
+    window = type("W", (), {"cancelled": False, "proc": None, "destroy": lambda self: None,
+                            "running": ui.InstallWindow.running})()
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    window.running(proc)
+    ui.InstallWindow.ask_cancel(window)
+    assert proc.wait(timeout=10) != 0
+
+
+def test_package_check_imports_what_the_workbench_uses():
+    assert '"whisperx.asr", "whisperx.alignment"' in s.VERIFY
+
+
+def test_shortcut_starts_the_workbench_without_cmd(tmp_path, monkeypatch):
+    ui = pytest.importorskip("wt_setup_ui")
+    made = []
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(s, "create_shortcut", lambda *a, **kw: (made.append((a, kw)), "x.lnk")[1])
+    window = type("W", (), {"target": tmp_path, "a": {}})()
+    ui.Steps(window, {"desktop": True, "startmenu": False}).step_extras()
+    (_, _, target, folder, *_), kw = made[0]
+    assert target.stem.startswith("python") and kw["args"] == f'"{tmp_path / "whisper_tool.py"}"'
+
+
+def test_x_on_the_result_page_removes_the_old_environment(tmp_path):
+    ui = pytest.importorskip("wt_setup_ui")
+    (tmp_path / "venv-alt-1").mkdir()
+    window = type("W", (), {"target": tmp_path, "destroy": None, "close_done": "delete", "bound": None,
+                            "protocol": lambda self, name, f: setattr(self, "bound", f),
+                            "done_page": lambda self, r: None})()
+    ui.InstallWindow.finished(window, {})
+    assert window.bound == "delete" and window.result["old_venvs"] == [tmp_path / "venv-alt-1"]
+
+
+def test_update_from_the_settings_closes_its_console(monkeypatch):
+    wt = pytest.importorskip("whisper_tool")
+    started = []
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(wt, "HERE", Path("C:/Work (1) & co"))
+    monkeypatch.setattr(Path, "exists", lambda self: self.name == "install.bat")
+    monkeypatch.setattr(wt.messagebox, "askyesno", lambda *a, **kw: True)
+    monkeypatch.setattr(wt.subprocess, "CREATE_NEW_CONSOLE", 16, raising=False)
+    monkeypatch.setattr(wt.subprocess, "Popen", lambda cmd, **kw: started.append((cmd, kw["creationflags"])))
+    monkeypatch.setattr(wt.os, "_exit", lambda code: None)
+    window = type("W", (), {"_running": lambda self: False, "destroy": lambda self: None,
+                            "_release_jobs": lambda self: None})()
+    wt.App._update_answer(window, {"version": "99.0.0"}, None)
+    assert started == [(f'cmd /s /c ""{Path("C:/Work (1) & co") / "install.bat"}""', 16)]

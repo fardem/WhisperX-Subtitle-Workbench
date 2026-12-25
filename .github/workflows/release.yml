@@ -18,7 +18,7 @@ jobs:
   zip:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Tag and version match
         run: test "$(python3 -c 'import wt_version; print(wt_version.VERSION)')" = "$GITHUB_REF_NAME"
       - name: Build the ZIP

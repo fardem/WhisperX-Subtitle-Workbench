@@ -188,6 +188,17 @@ def test_hand_over_writes_shifted_srt_and_done_file(tmp_path):
     assert (done["close_window"], done["close_on_warning"]) == ("0", "0")
 
 
+@pytest.mark.parametrize("source, configured", [("cp1252", "cp1252"), ("utf-8", "cp1252"), ("utf-8-sig", "utf-8-sig")])
+def test_srts_for_resolve_are_utf8(tmp_path, source, configured):
+    job = make_job(tmp_path / "job")
+    text = "Müller" if source == "cp1252" else "Ağaç"
+    (job.folder / "audio.srt").write_text(srt(("00:00:01,000", "00:00:02,000", text)), encoding=source)
+    res = wr.hand_over(job, job.folder / "audio.srt", "de", encoding=configured, last_dir=tmp_path / "out",
+                       score=[(1.0, 2.0, "Ağaç")])
+    assert text in res.srt.read_text(encoding="utf-8")
+    assert "Ağaç" in next(job.folder.glob("*_score.srt")).read_text(encoding="utf-8")
+
+
 def test_hand_over_tells_the_plugin_when_to_close(tmp_path):
     job = make_job(tmp_path / "job")
     (job.folder / "audio.srt").write_text(srt(("00:00:01,000", "00:00:02,000", "x")), encoding="utf-8")
@@ -548,3 +559,10 @@ def test_plugin_has_the_same_limits_for_characters_and_lines():
     text = (ROOT / "resolve" / "WhisperX_Subtitles.lua").read_text(encoding="utf-8")
     m = re.search(r"local CHARS_RANGE, LINES_RANGE = \{ (\d+), (\d+) \}, \{ (\d+), (\d+) \}", text)
     assert m and tuple(map(int, m.groups())) == core.CHARS_RANGE + core.LINES_RANGE
+
+
+def test_state_of_an_outdated_plugin_names_version_and_language():
+    wt = pytest.importorskip("whisper_tool")
+    text = wt.plugin_state_text("outdated", {"version": "0.9.0", "lang": "tr"})
+    assert "0.9.0 · Türkçe" in text
+    assert "0.5.0" in wt.plugin_state_text("outdated", {"version": "0.5.0", "lang": ""})

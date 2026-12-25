@@ -1,6 +1,6 @@
 {
   "resolve/WhisperX_Subtitles.lua": {
-    "lines": 105,
+    "lines": 109,
     "long_blocks": 1
   },
   "resolve/tools/probe_lyrics.lua": {
@@ -36,19 +36,23 @@
     "long_blocks": 0
   },
   "tests/test_compare.py": {
-    "lines": 2,
+    "lines": 3,
     "long_blocks": 0
   },
   "tests/test_config.py": {
-    "lines": 10,
+    "lines": 12,
     "long_blocks": 0
   },
-  "tests/test_engine.py": {
+  "tests/test_dialogs.py": {
     "lines": 2,
     "long_blocks": 0
   },
+  "tests/test_engine.py": {
+    "lines": 8,
+    "long_blocks": 0
+  },
   "tests/test_gaps.py": {
-    "lines": 5,
+    "lines": 6,
     "long_blocks": 0
   },
   "tests/test_i18n.py": {
@@ -60,7 +64,7 @@
     "long_blocks": 0
   },
   "tests/test_lyrics.py": {
-    "lines": 9,
+    "lines": 14,
     "long_blocks": 0
   },
   "tests/test_pauses.py": {
@@ -80,7 +84,7 @@
     "long_blocks": 0
   },
   "tests/test_resolve_plugin.py": {
-    "lines": 60,
+    "lines": 63,
     "long_blocks": 0
   },
   "tests/test_score.py": {
@@ -100,11 +104,15 @@
     "long_blocks": 0
   },
   "tests/test_subtitles.py": {
-    "lines": 9,
+    "lines": 15,
     "long_blocks": 0
   },
   "tests/test_texts.py": {
     "lines": 8,
+    "long_blocks": 0
+  },
+  "tests/test_window.py": {
+    "lines": 11,
     "long_blocks": 0
   },
   "tools/comments.py": {
@@ -120,31 +128,31 @@
     "long_blocks": 2
   },
   "whisper_tool.py": {
-    "lines": 140,
+    "lines": 158,
     "long_blocks": 0
   },
   "wt_compare.py": {
-    "lines": 68,
+    "lines": 76,
     "long_blocks": 0
   },
   "wt_core.py": {
-    "lines": 203,
+    "lines": 226,
     "long_blocks": 0
   },
   "wt_i18n.py": {
-    "lines": 16,
+    "lines": 19,
     "long_blocks": 0
   },
   "wt_resolve.py": {
-    "lines": 95,
+    "lines": 96,
     "long_blocks": 0
   },
   "wt_setup.py": {
-    "lines": 77,
+    "lines": 79,
     "long_blocks": 0
   },
   "wt_setup_ui.py": {
-    "lines": 24,
+    "lines": 25,
     "long_blocks": 0
   },
   "wt_version.py": {

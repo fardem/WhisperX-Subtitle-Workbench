@@ -2,7 +2,84 @@
 
 All notable changes to WhisperX Subtitle Workbench. Versioning follows [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## [0.10.0] – 2026-12-25
+
+**Updating from 0.9.0 or 0.8.1:** install the plugin again – the Workbench asks at the first start, or use *Settings → DaVinci Resolve*. Your `whisper_tool.ini` and the Python packages need no change. The four prompts of the old INI template (e.g. `Transcript of a speech in English.`) count as empty; your own prompts stay. Next to your videos there can now be files `<name>.srt.<date-time>.bak`; you can delete them. JSON files that are already saved keep their old word ends. Only from 0.8.1: if `[Menu] mode = word` is your default, a media file with a lyrics file now gives one subtitle per word; choose *Sentences* for song lines.
+
+### Transcription and subtitles
+
+- **Prompts are empty by default.** With the prompts of the old template Whisper could leave out whole sentences
+- **An existing SRT is kept.** If it differs from the new one, it stays as `<name>.srt.<date-time>.bak`. A second run in the same window does not copy its own SRT. A run without text ends with an error and leaves the SRT as it is
+- If the folder of the file cannot be written, SRT and JSON go into the folder of the Workbench. If `encoding` lacks a character, the file is saved as UTF-8. The log names both cases
+- **Fixed:** the last word before a silence stayed on screen until the next word. A word that is too long for its letters now ends with its last letter
+- **Fixed:** replacements of several words did not work across a line or subtitle break. They now work in every place except across a real pause, also in *Word by word*. İ is matched
+- **Fixed:** a number with a period at the end of a sentence was joined with the next sentence across a pause. A sentence no longer ends with a subtitle of one word if the last two can be split differently
+- The gap check leaves out steady hum and noise
+- With *Automatic* the default model detects the language, not the own model of the previous file
+- **Full graphics memory:** the models for the word timestamps are unloaded first, then the batch is halved. If only the word timestamps do not fit, only this step is repeated
+- **Fixed:** after a failed download of an alignment model, the language ran without word timestamps until the restart. The run now stops with a message, and the next start tries again. The log announces every model download
+- ffmpeg errors name the cause; a video without sound says so
+- pyannote sends no usage data any more (`PYANNOTE_METRICS_ENABLED=0`, unless you set it yourself)
+- **Fixed:** one line without `=` in `whisper_tool.ini` reset all settings to the defaults. The line is now left out and named with its number. An INI in ANSI or UTF-16 is read; the next save writes UTF-8
+
+### Lyrics
+
+- A long song is computed in one pass with less graphics memory: only the first, memory-hungry part of the model runs in sections, with the same times as before. Recordings over 20 minutes run in sections of 30 seconds on the graphics card, and the log warns that some times may be wrong
+- **Fixed:** the last word of a song could last until the end of the file
+- **Fixed:** the same song on two audio tracks gave every line twice
+- Lines of square brackets only, like `[Chorus]`, are left out
+
+### Main window
+
+- **Fixed:** *Start* ran a selected finished file again instead of the file added last. New files clear the selection
+- **Fixed:** a countdown started only the last file or job that arrived. All of them start together
+- After a change of the interface language the window restarts with the unfinished files only and without a countdown; not with an open job from DaVinci Resolve
+- More formats: MTS, M2TS, MXF, M4V, MPG, MPEG, WMV, AIF, AIFF. The log names an empty folder, an SRT, a file that is already in the list and two sources with the same SRT
+- The options are locked during a run. After *Cancel* the status says so
+- The PC does not go to standby during any run. The shutdown countdown ends when the tick is removed or a file is added
+- *Hand over to DaVinci* works only for finished jobs that are not handed over yet
+- WhisperX loads in the background as soon as a speech is in the list, without using graphics memory
+- Ctrl+A selects all files, Escape closes the dialogs
+
+### DaVinci Resolve
+
+- **Lyrics jobs start without rendering**
+- **Cancel** in the plugin stops the running job in the Workbench, and the next file starts
+- The Workbench asks before it closes or removes a job that is not handed over yet; the plugin then shows how to go on. The plugin asks before it closes while a job waits
+- Before every import the plugin checks playback, project and timeline, also for *Import SRT …*
+- Warnings stand above the result; a changed selection stops the closing countdown; the window keeps its position on a monitor to the left
+- SRTs for Resolve are always UTF-8. **Fixed:** with another `encoding` the hand-over failed
+
+### Comparison
+
+- A shift of the reference of more than 5 seconds, e.g. by the start timecode, is subtracted and named in the report
+- **Fixed:** “both wrong” although B was right; Turkish I/i rules in a text with a single Turkish name
+- Words that are right in another place are not in the copy field of the suggested replacements
+- The audio track is named after the media file. Long report names are shortened
+- Dark mode without white boxes
+
+### Settings, texts, command line
+
+- Better contrast of the hint texts. The dialog ends above the taskbar, a wrong number opens its tab, tooltips stay on the monitor of the mouse
+- Corrected texts in all three languages
+- `--nogui` takes folders, writes UTF-8 and returns 1 after an error instead of opening a dialog
+
+### Installation and update
+
+- **Fixed:** the result page failed on a PC without a suitable graphics card
+- Before an update from GitHub the installer compares with the package list of the new version. A git clone is not overwritten: use `git pull`
+- The backup of the old version stays until the update has succeeded. *Cancel* also ends pip and the model download. The old environment is deleted when the window is closed with X, too
+- Shortcuts start the Workbench directly, so files from a folder like `R&B` work. No command window stays open after an update from the settings
+- 15 GB free space are needed only for a new environment, otherwise 2 GB
+
+### Project
+
+- The tests on GitHub also run the tests of the plugin and of the windows
+- README shorter and in a new order, new screenshots
+
 ## [0.9.0] – 2026-12-11
+
+Not published as a release; 0.10.0 contains it.
 
 **Updating from 0.8.1:** install the plugin again – the Workbench asks at the first start, or use *Settings → DaVinci Resolve*. Your `whisper_tool.ini` and the Python packages need no change. If `[Menu] mode = word` is your default, a media file with a lyrics file now gives one subtitle per word; choose *Sentences* for song lines.
 

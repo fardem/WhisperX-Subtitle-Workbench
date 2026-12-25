@@ -298,10 +298,6 @@ def shift_srt(text: str, seconds: float) -> tuple[str, int, float | None]:
     return "".join(out), cues, first
 
 
-def first_cue_start(text: str) -> float | None:
-    return shift_srt(text, 0)[2]
-
-
 def read_srt_cues(text: str) -> list[tuple[float, float, list[str]]]:
     """SRT text → [(start, end, [lines])]; numbers and empty lines are dropped."""
     cues, cur = [], None
@@ -432,6 +428,10 @@ def hand_over(job: ResolveJob, srt, lang: str, encoding: str = "utf-8", last_dir
         text = srt.read_text(encoding="utf-8-sig")
     except FileNotFoundError:
         raise ResolveError(T("resolve.err_no_srt", path=srt)) from None
+    except UnicodeDecodeError:
+        text = srt.read_text(encoding=encoding, errors="replace")
+    if not encoding.lower().startswith("utf-8"):
+        encoding = "utf-8"                    # Resolve reads SRTs as UTF-8
     offset = srt_offset_seconds(job)
     shifted, cues, first = shift_srt(text, offset)
     if not cues:

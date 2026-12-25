@@ -12,6 +12,7 @@ import warnings
 
 # Silence library warnings before any import
 os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
+os.environ.setdefault("PYANNOTE_METRICS_ENABLED", "0")
 for _cat in (UserWarning, FutureWarning, DeprecationWarning):
     warnings.filterwarnings("ignore", category=_cat)
 
@@ -47,7 +48,7 @@ def _fatal(msg: str):
         ERROR_LOG.write_text(msg, encoding="utf-8")
     except OSError:
         pass
-    if sys.platform == "win32":
+    if sys.platform == "win32" and "--nogui" not in sys.argv:
         try:
             import ctypes
             ctypes.windll.user32.MessageBoxW(None, msg, APP_NAME, 0x10)
@@ -170,6 +171,33 @@ def key_of(choices, label):
     return next((k for k, lbl in choices if lbl == label), choices[0][0])
 
 
+GREY   = "#5f5f64"
+ORANGE = "#b35c00"
+
+
+def monitor_area(widget, x: int, y: int) -> tuple[int, int, int, int]:
+    """(left, top, right, bottom) of the monitor at x, y without the taskbar; elsewhere of the whole desktop."""
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class Info(ctypes.Structure):
+                _fields_ = [("size", wintypes.DWORD), ("monitor", wintypes.RECT), ("work", wintypes.RECT),
+                            ("flags", wintypes.DWORD)]
+            user32, info = ctypes.WinDLL("user32"), Info(ctypes.sizeof(Info))
+            user32.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
+            user32.MonitorFromPoint.restype = wintypes.HMONITOR
+            user32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.c_void_p]
+            monitor = user32.MonitorFromPoint(wintypes.POINT(x, y), 2)       # 2 = the nearest one
+            if user32.GetMonitorInfoW(monitor, ctypes.byref(info)):
+                return info.work.left, info.work.top, info.work.right, info.work.bottom
+        except Exception:
+            pass
+    left, top = widget.winfo_vrootx(), widget.winfo_vrooty()
+    return left, top, left + widget.winfo_vrootwidth(), top + widget.winfo_vrootheight() - 40
+
+
 class Tooltip:
     """Explanation shown when the mouse rests on a control."""
     DELAY = 450
@@ -200,11 +228,12 @@ class Tooltip:
                  padx=9, pady=7).pack()
         tw.update_idletasks()
         w, h = tw.winfo_reqwidth(), tw.winfo_reqheight()
-        x, y = self.w.winfo_pointerx() + 16, self.w.winfo_pointery() + 20
-        x = min(x, tw.winfo_screenwidth() - w - 8)
-        if y + h > tw.winfo_screenheight() - 40:
-            y = self.w.winfo_pointery() - h - 12
-        tw.geometry(f"+{max(x, 0)}+{max(y, 0)}")
+        px, py = self.w.winfo_pointerxy()
+        left, top, right, bottom = monitor_area(tw, px, py)
+        x, y = min(px + 16, right - w - 8), py + 20
+        if y + h > bottom:
+            y = py - h - 12
+        tw.geometry(f"+{max(x, left)}+{max(y, top)}")
         tw.deiconify()
         self.job = self.w.after(30000, self._hide)      # never stay forever
 
@@ -249,13 +278,18 @@ def ask_buttons(parent, title: str, text: str, buttons: list[tuple[str, str]]) -
     return answer[0] if answer else None
 
 
+def plugin_label(info: dict) -> str:
+    lang = info.get("lang")
+    return (info.get("version") or "?") + (f" · {dict(i18n.available()).get(lang, lang)}" if lang else "")
+
+
 def plugin_state_text(status: str, info: dict | None) -> str:
     if status == "missing":
         return T("set.resolve_not_installed")
     if status == "other":
         return T("set.resolve_other", path=info["workbench"])
     if status == "outdated":
-        return T("set.resolve_outdated", version=info.get("version") or "?")
+        return T("set.resolve_outdated", version=plugin_label(info))
     return T("set.resolve_installed", version=info["version"])
 
 
@@ -280,7 +314,7 @@ def shutdown_command(platform: str = sys.platform) -> list[str]:
 
 
 def keep_awake(on: bool):
-    """No Windows standby while a run with "Shut down when done" is going on (SetThreadExecutionState)."""
+    """No Windows standby during a run (SetThreadExecutionState)."""
     if sys.platform != "win32":
         return
     try:
@@ -289,6 +323,27 @@ def keep_awake(on: bool):
         ctypes.windll.kernel32.SetThreadExecutionState(es_continuous | (es_system_required if on else 0))
     except Exception:
         pass
+
+
+def expand_paths(paths) -> tuple[list[Path], list[str]]:
+    """→ (files, with folders replaced by their media files; warnings about what was left out)."""
+    files, problems = [], []
+    for p in map(Path, paths):
+        try:
+            if not p.is_dir():
+                if p.suffix.lower() == ".srt":
+                    problems.append(T("main.srt_skipped", name=p.name))
+                else:
+                    files.append(p)
+                continue
+            found = sorted(c for c in p.iterdir() if c.suffix.lower() in core.MEDIA_EXT)
+        except OSError as e:
+            problems.append(str(e))
+            continue
+        files += found
+        if not found:
+            problems.append(T("main.folder_empty", path=p))
+    return files, problems
 
 
 class QueueWriter:
@@ -347,7 +402,7 @@ BaseTk = TkinterDnD.Tk if TkinterDnD else (tk.Tk if tk else object)
 class App(BaseTk):
     POLL_MS = 100
 
-    def __init__(self, ini_path: Path, files: list[str]):
+    def __init__(self, ini_path: Path, files: list[str], auto_start: bool = True):
         super().__init__()
         self.ini_path  = Path(ini_path)
         self.cfg       = core.Config(self.ini_path)
@@ -359,16 +414,20 @@ class App(BaseTk):
                                      progress=lambda stage, pct: self.q.put(("progress", stage, pct)))
         self.items: dict[str, dict] = {}
         self.extra     = queue.Queue()      # files added during a run
+        self.auto: list[str] = []           # rows the next automatic start takes
         self.worker    = None
         self.countdown = None
         self.countdown_resolve = False      # the running countdown is the one for DaVinci Resolve jobs
         self.current   = None
         self.started_by_plugin = False
         self._shutdown_win = None
+        self._checked = self._preloaded = False
+        self._next_job_check = 0.0
 
         self.title(f"{APP_NAME} {VERSION}")
         self.scale = max(1.0, self.winfo_fpixels("1i") / 96)
-        self.geometry(f"{int(1000 * self.scale)}x{int(760 * self.scale)}")
+        h = min(int(760 * self.scale), self.winfo_screenheight() - int(120 * self.scale))
+        self.geometry(f"{int(1000 * self.scale)}x{h}")
         self.minsize(int(860 * self.scale), int(620 * self.scale))
         self._build_ui()
 
@@ -388,14 +447,8 @@ class App(BaseTk):
         if wt_resolve:                           # left-over job folders of the DaVinci Resolve plugin
             threading.Thread(target=self._cleanup_resolve_jobs, daemon=True).start()
 
-        if self.items:
-            jobs = [i for i in new if self.items[i].get("job")]
-            if jobs:
-                self._resolve_arrived(jobs)
-            elif self.cfg.menu_skip:
-                self.after(400, self.start)
-            elif self.cfg.menu_timeout > 0:
-                self._start_countdown(self.cfg.menu_timeout)
+        if new and auto_start:
+            self._arrived(new)
 
     # ── Layout ─────────────────────────────────────────────────────────────────
 
@@ -432,18 +485,19 @@ class App(BaseTk):
         self.tree.heading("status", text=T("main.col_status"), anchor="w")
         self.tree.column("#0", width=int(470 * self.scale), stretch=True)
         self.tree.column("kind", width=int(100 * self.scale), stretch=False)
-        self.tree.column("status", width=int(250 * self.scale), stretch=False)
+        self.tree.column("status", width=int(330 * self.scale), stretch=False)
         self.tree.tag_configure("running", foreground="#1a5fb4")
-        self.tree.tag_configure("done", foreground="#26a269")
+        self.tree.tag_configure("done", foreground="#1a7f37")
         self.tree.tag_configure("error", foreground="#c01c28")
-        self.tree.tag_configure("cancel", foreground="#77767b")
-        self.tree.tag_configure("gaps", foreground="#b35c00")
+        self.tree.tag_configure("cancel", foreground=GREY)
+        self.tree.tag_configure("gaps", foreground=ORANGE)
         sb = ttk.Scrollbar(lf, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.grid(row=0, column=0, sticky="nsew")
         sb.grid(row=0, column=1, sticky="ns")
         self.tree.bind("<Double-1>", self._reveal)
         self.tree.bind("<Delete>", lambda e: self._remove_selected())
+        self.tree.bind("<Control-a>", lambda e: self.tree.selection_set(self.tree.get_children()))
         if DND_FILES:          # optional: package tkinterdnd2 – drag files directly into the window
             for w in (self, self.tree):
                 w.drop_target_register(DND_FILES)
@@ -468,7 +522,7 @@ class App(BaseTk):
             tip(w, key, S)
 
         hint = (T("main.hint_drop") if DND_FILES else T("main.hint_bat")) + "  ·  " + T("main.hint_dblclick")
-        l_hint = ttk.Label(lf, text=hint, foreground="#77767b")
+        l_hint = ttk.Label(lf, text=hint, foreground=GREY)
         l_hint.grid(row=1, column=0, columnspan=3, sticky="w", pady=(6, 0))
         tip(l_hint, "files", S)
 
@@ -528,10 +582,12 @@ class App(BaseTk):
         pf.columnconfigure(4, weight=1)
         l_prompt = ttk.Label(pf, text=T("main.prompt"))
         l_prompt.grid(row=0, column=0, sticky="w", padx=(0, 10))
+        self.w_options = [cb_lang, cb_mode, self.sp_chars, self.sp_lines, c_filter, c_json, sp_hold]
         for col, (val, txt) in enumerate((("ini", T("main.pmode_ini")), ("custom", T("main.pmode_custom")), ("none", T("main.pmode_none"))), 1):
             rb = ttk.Radiobutton(pf, text=txt, value=val, variable=self.v_pmode, command=self._update_prompt_field)
             rb.grid(row=0, column=col, sticky="w", padx=(0, 10))
             tip(rb, f"pmode_{val}", S)
+            self.w_options.append(rb)
         self.e_prompt = ttk.Entry(pf, textvariable=self.v_ptext)
         self.e_prompt.grid(row=0, column=4, sticky="ew")
 
@@ -624,29 +680,39 @@ class App(BaseTk):
         self.sp_chars.state([state])
         self.sp_lines.state([state])
 
+    def _lock_options(self, on: bool):
+        for w in self.w_options + [self.e_prompt]:
+            w.state(["disabled" if on else "!disabled"])
+        if not on:
+            self._update_prompt_field()
+            self._update_mode_fields()
+
     # ── File list ──────────────────────────────────────────────────────────────
 
     def add_files(self, paths) -> list[str]:
-        known = {it["key"] for it in self.items.values()}
-        expanded, new = [], []
-        for p in map(Path, paths):
-            if p.is_dir():
-                expanded += sorted(c for c in p.iterdir() if c.suffix.lower() in core.MEDIA_EXT)
-            else:
-                expanded.append(p)
-        for p in expanded:
-            if not p.exists():
-                self._append_log(i18n.line("warn", "main.not_found", path=p) + "\n")
-                continue
+        listed = {it["key"] for it in self.items.values()}
+        known, again, new = set(listed), 0, []
+        files, problems = expand_paths(paths)
+        for text in problems:
+            self._append_log(f"{i18n.tag('warn')}{text}\n")
+        for p in files:
             try:
+                if not p.exists():
+                    raise core.ToolError(T("main.not_found", path=p))
                 kind, src, out = core.resolve_input(p, self.cfg)
+                key = str(src.resolve()).lower()
             except Exception as e:
                 self._append_log(f"{i18n.tag('warn')}{e}\n")
                 continue
-            key = str(src.resolve()).lower()
             if key in known:
+                again += key in listed
                 continue
             known.add(key)
+            twin = next((it for it in self.items.values() if str(it["out"]).lower() == str(out).lower()
+                         and "json" not in (kind, it["kind"])), None)
+            if twin:
+                self._append_log(i18n.line("warn", "main.same_output", a=twin["path"].name, b=p.name,
+                                           name=out.name) + "\n")
             # Resolve mode: only for a file with the job file of the DaVinci Resolve plugin next to it
             job = wt_resolve.find_job(src) if wt_resolve and kind == "speech" else None
             if job and job.mode in core.LYRIC_MODES:
@@ -661,10 +727,16 @@ class App(BaseTk):
                                            fps=job.fps_text or f"{job.fps:g}") + "\n")
                 self._log_resolve_options(job)
                 self._resolve_progress(iid, "queued")
+        if again:
+            self._append_log(i18n.tag("info") + Tn("main.already_listed", again) + "\n")
+        if new:
+            self.tree.selection_set(())      # Start takes a selection first, and that would be the old rows
+            self._cancel_shutdown()
         if new and self._running():
             for iid in new:
                 self.extra.put(iid)
             self._append_log(i18n.tag("info") + Tn("main.appended", len(new)) + "\n")
+        self._preload()
         self._update_resolve_ui()
         return new
 
@@ -702,8 +774,16 @@ class App(BaseTk):
             head = T("check.head_errors" if errors else "check.head_ok") + "\n\n"
             (messagebox.showerror if errors else messagebox.showinfo)(
                 T("check.title"), head + text, parent=parent if parent and parent.winfo_exists() else self)
+        self._checked = True
+        self._preload()
         if not manual and wt_resolve:       # after the message of the check, so two dialogs do not overlap
             self._plugin_on_start()
+
+    def _preload(self):
+        """After the system check: two threads that import torch at the same time can get half-loaded modules."""
+        if self._checked and not self._preloaded and any(it["kind"] == "speech" for it in self.items.values()):
+            self._preloaded = True
+            threading.Thread(target=core.preload, daemon=True).start()
 
     # ── Add drag & drop later ──────────────────────────────────────────────────
 
@@ -760,18 +840,18 @@ class App(BaseTk):
         self.add_files(files)
 
     def _remove_selected(self):
-        if self._running():
-            return
-        for iid in self.tree.selection():
-            self.tree.delete(iid)
-            self.items.pop(iid, None)
-        self._update_resolve_ui()
+        self._remove(self.tree.selection())
 
     def _clear(self):
-        if self._running():
+        self._remove(self.tree.get_children())
+
+    def _remove(self, iids):
+        if self._running() or not self._ask_release(iids) or self._running():   # may have started meanwhile
             return
-        self.tree.delete(*self.tree.get_children())
-        self.items.clear()
+        self._release_jobs(iids)
+        for iid in iids:
+            self.tree.delete(iid)
+            self.items.pop(iid, None)
         self._update_resolve_ui()
 
     def _set_state(self, iid, state, text, tag=None):
@@ -818,7 +898,7 @@ class App(BaseTk):
         self.cfg = core.Config(self.ini_path)
         for w in self.cfg.warnings:
             self._append_log(f"{i18n.tag('warn')}{w}\n")
-        if self.v_pmode.get() == "ini":
+        if self.v_pmode.get() == "ini" and not self._running():
             self._update_prompt_field()
         return self.cfg
 
@@ -849,8 +929,9 @@ class App(BaseTk):
         self.l_status.config(text=T("main.defaults_saved"))
         self._append_log(i18n.line("info", "main.defaults_saved_log", file=self.ini_path.name) + "\n")
 
-    def start(self):
+    def start(self, iids=None):
         self._stop_countdown(silent=True)
+        self.auto = []
         if self._running():
             return
         self._cancel_shutdown()
@@ -867,8 +948,12 @@ class App(BaseTk):
         self.engine.set_config(cfg)
 
         sel  = [i for i in self.tree.selection() if i in self.items]
-        todo = sel or [i for i in self.tree.get_children() if self.items[i]["state"] != "done"] \
+        todo = iids or sel or [i for i in self.tree.get_children() if self.items[i]["state"] != "done"] \
             or list(self.tree.get_children())
+        todo = [i for i in todo if not self.items[i].get("handed")]      # the plugin deletes the job after the import
+        if not todo:
+            messagebox.showinfo(APP_NAME, T("resolve.err_gone"), parent=self)
+            return
         for iid in todo:
             it = self.items[iid]
             if not it.get("job"):
@@ -884,9 +969,10 @@ class App(BaseTk):
         self.b_cancel.state(["!disabled"])
         self.b_remove.state(["disabled"])
         self.b_clear.state(["disabled"])
+        self._lock_options(True)
         self.worker = threading.Thread(target=self._work, args=(todo, opts), daemon=True)
         self.worker.start()
-        keep_awake(self.v_shutdown.get())
+        keep_awake(True)
 
     def cancel(self):
         self.engine.cancel.set()
@@ -921,6 +1007,7 @@ class App(BaseTk):
             self.q.put(("log", f"\n━━ [{n}/{total}] {item['path'].name} ━━\n"))
             t = time.perf_counter()
             job_opts = opts if job is None else self._resolve_options(job)
+            self.engine.gone = (lambda: False) if job is None else (lambda j=job: not j.alive())
             try:
                 info = self.engine.process(item["path"], job_opts)
                 # info: the real output name ({model} in the suffix) and what a hand-over to DaVinci needs
@@ -934,7 +1021,8 @@ class App(BaseTk):
                             "gaps" if gaps or unsure else None))
                 ok += 1
             except core.Cancelled:
-                self.q.put(("state", iid, "cancel", T("status.cancelled")))
+                self.q.put(("state", iid, "cancel", T("status.cancelled" if self.engine.cancel.is_set()
+                                                      else "resolve.status_cancelled")))
             except Exception as e:
                 if job is not None and not job.alive():   # the plugin removed the job folder meanwhile
                     self.q.put(("state", iid, "cancel", T("resolve.status_cancelled")))
@@ -947,6 +1035,14 @@ class App(BaseTk):
         self.q.put(("finished", ok, err, time.perf_counter() - t_all))
 
     def _poll(self):
+        try:
+            self._drain()
+            self._drop_cancelled_jobs()
+        finally:
+            self.after(self.POLL_MS, self._poll)
+
+    def _drain(self):
+        """Messages of the worker; dialogs open through after(), so the queue is read on behind them."""
         for _ in range(500):
             try:
                 msg = self.q.get_nowait()
@@ -989,19 +1085,19 @@ class App(BaseTk):
             elif kind == "remote":
                 self._remote_files(msg[1])
             elif kind == "check":
-                self._show_check(*msg[1:])
+                self.after(0, self._show_check, *msg[1:])
             elif kind == "out":
                 if msg[1] in self.items:
                     info, it = msg[2], self.items[msg[1]]
-                    it.update(out=info["output"], lang=info.get("language"), mode=info.get("mode"),
+                    it.update(out=info["output"], cues=info.get("cues"), lang=info.get("language"), mode=info.get("mode"),
                               gap_list=info.get("gap_list") or [], score_list=info.get("score_list") or [])
             elif kind == "update":
-                self._update_answer(*msg[1:])
+                self.after(0, self._update_answer, *msg[1:])
             elif kind == "dnd":
                 ok, text, parent = msg[1:]
-                (messagebox.showinfo if ok else messagebox.showerror)(
-                    T("dnd.short"), text, parent=parent if parent and parent.winfo_exists() else self)
-        self.after(self.POLL_MS, self._poll)
+                parent = parent if parent and parent.winfo_exists() else self
+                self.after(0, lambda show=messagebox.showinfo if ok else messagebox.showerror, t=text, p=parent:
+                           show(T("dnd.short"), t, parent=p))
 
     def _finished(self, ok, err, elapsed):
         self.pb.stop()
@@ -1010,13 +1106,16 @@ class App(BaseTk):
         self.b_cancel.state(["disabled"])
         self.b_remove.state(["!disabled"])
         self.b_clear.state(["!disabled"])
+        self._lock_options(False)
         self.current = None
-        text = (T("main.finished", ok=ok) + (Tn("main.finished_err", err) if err else "")
+        cancelled = self.engine.cancel.is_set() or not ok + err
+        text = (T("main.cancelled" if cancelled else "main.finished", ok=ok) + (Tn("main.finished_err", err) if err else "")
                 + " · " + T("main.total", time=fmt_dur(elapsed)))
         self.l_status.config(text=text)
         self._append_log(f"\n{i18n.tag('done')}{text}\n")
         self._update_resolve_ui()
-        if any(it.get("job") and it["state"] == "done" and not it.get("handed") for it in self.items.values()):
+        ready = self._ready_jobs()
+        if ready:
             self.l_status.config(text=T("resolve.ready_hand_over"))
 
         # Did something arrive right at the end? Then continue directly
@@ -1025,10 +1124,11 @@ class App(BaseTk):
             leftover.append(self.extra.get_nowait())
         leftover = [i for i in leftover if i in self.items]
         if leftover and not self.engine.cancel.is_set():
-            self.tree.selection_set(leftover)
-            self.after(200, self.start)
+            self.auto += leftover
+            self.after(200, self._auto_start)
             return
-        self._notify()
+        if not cancelled and not (ready and self.cfg.resolve_auto):     # an automatic hand-over follows
+            self._notify()
         self._after_run(ok, err)
 
     # ── Shut down when done ────────────────────────────────────────────────────
@@ -1051,7 +1151,9 @@ class App(BaseTk):
         self._shutdown_toggled()
 
     def _shutdown_toggled(self):
-        keep_awake(self.v_shutdown.get() and self._running())
+        if not self.v_shutdown.get():
+            self._cancel_shutdown(untick=True)
+        keep_awake(self._running())
 
     def _after_run(self, ok, err):
         resolve_job = any(it.get("job") for it in self.items.values())
@@ -1079,7 +1181,9 @@ class App(BaseTk):
         ttk.Button(bb, text=T("main.cancel"), command=lambda: self._cancel_shutdown(untick=True)).pack(
             side="right", padx=(12, 0))
         win.protocol("WM_DELETE_WINDOW", lambda: self._cancel_shutdown(untick=True))
+        win.bind("<Escape>", lambda e: self._cancel_shutdown(untick=True))
         self._shutdown_win = win
+        win.grab_set()               # takes the input from an open settings dialog
 
         def tick(n):
             if self._shutdown_win is not win:
@@ -1180,15 +1284,30 @@ class App(BaseTk):
         if postponed and self.v_shutdown.get():
             self._append_log(i18n.line("info", "main.shutdown_postponed") + "\n")
         if new and not self._running():
-            # like a normal start: select new files, countdown or immediate start
-            self.tree.selection_set(new)
-            jobs = [i for i in new if self.items[i].get("job")]
-            if jobs:
-                self._resolve_arrived(jobs)
-            elif self.cfg.menu_skip:
-                self.after(400, self.start)
-            elif self.cfg.menu_timeout > 0 and self.countdown is None:
-                self._start_countdown(self.cfg.menu_timeout)
+            self.tree.see(new[-1])
+            self._arrived(new)
+
+    def _arrived(self, new):
+        """Files from the BAT or the plugin start by themselves if the INI says so; others wait for Start."""
+        cfg  = self.cfg
+        jobs = [i for i in new if self.items[i].get("job")]
+        if cfg.resolve_countdown > 0:
+            self.auto += jobs
+        if cfg.menu_skip or cfg.menu_timeout > 0:
+            self.auto += [i for i in new if i not in jobs]
+        if jobs:
+            self._resolve_arrived()
+        elif cfg.menu_skip:
+            self.after(400, self._auto_start)
+        elif cfg.menu_timeout > 0 and self.countdown is None:
+            self._start_countdown(cfg.menu_timeout)
+
+    def _waiting(self) -> list:
+        return [i for i in self.auto if i in self.items and self.items[i]["state"] == "wait"]
+
+    def _auto_start(self):
+        if iids := self._waiting():
+            self.start(iids)
 
     def _notify(self):
         try:
@@ -1227,11 +1346,9 @@ class App(BaseTk):
             self._append_log(i18n.line("warn", "resolve.update_log", state=plugin_state_text(status, info)) + "\n")
         if action != "ask":
             return
-        names = dict(i18n.available())
         answer = ask_buttons(self, T("set.tab_resolve"), T(
             "resolve.update_ask",
-            plugin=f"{info.get('version') or '?'} · {names.get(info.get('lang'), info.get('lang') or '?')}",
-            workbench=f"{VERSION} · {names.get(i18n.current(), i18n.current())}"),
+            plugin=plugin_label(info), workbench=plugin_label({"version": VERSION, "lang": i18n.current()})),
             [("yes", T("resolve.update_yes")), ("later", T("resolve.update_later")), ("no", T("resolve.update_no"))])
         if answer == "yes":
             self.install_plugin(self)
@@ -1276,14 +1393,47 @@ class App(BaseTk):
         elif self._running():
             messagebox.showinfo(title, T("set.update_running", new=release["version"]), parent=parent)
         elif messagebox.askyesno(title, T("set.update_ask", new=release["version"], old=VERSION), parent=parent):
+            if not self._ask_release() or self._running():
+                return
             try:
-                subprocess.Popen(["cmd", "/c", "start", "", str(HERE / "install.bat")], cwd=str(HERE),
-                                 creationflags=core.NO_WINDOW)
+                subprocess.Popen(f'cmd /s /c ""{HERE / "install.bat"}""', cwd=str(HERE),
+                                 creationflags=subprocess.CREATE_NEW_CONSOLE)
             except OSError as e:
                 messagebox.showerror(title, str(e), parent=parent)
                 return
+            self._release_jobs()
             self.destroy()
             os._exit(0)
+
+    def _open_jobs(self, iids=None) -> list:
+        """Jobs the plugin still waits for."""
+        return [i for i in (self.items if iids is None else iids) if i in self.items
+                and self.items[i].get("job") and not self.items[i].get("handed") and self.items[i]["job"].alive()]
+
+    def _ready_jobs(self) -> list:
+        return [i for i in self._open_jobs() if self.items[i]["state"] == "done" and self.items[i].get("cues")]
+
+    def _drop_cancelled_jobs(self):
+        """About once a second: rows whose job was cancelled in DaVinci Resolve."""
+        if time.monotonic() < self._next_job_check:
+            return
+        self._next_job_check = time.monotonic() + 1
+        dropped = False
+        for iid, it in self.items.items():
+            if it.get("job") and not it.get("handed") and it["state"] in ("wait", "done") and not it["job"].alive():
+                self._set_state(iid, "cancel", T("resolve.status_cancelled"))
+                dropped = True
+        if dropped and self.countdown is not None and not self._waiting():
+            self._stop_countdown(silent=True)
+            self.l_status.config(text=T("resolve.status_cancelled"))
+
+    def _ask_release(self, iids=None) -> bool:
+        return not self._open_jobs(iids) or messagebox.askyesno(APP_NAME, T("resolve.ask_release"), parent=self)
+
+    def _release_jobs(self, iids=None):
+        """Before the window closes or rows go: tell the plugin how to go on."""
+        for iid in self._open_jobs(iids):
+            self._resolve_progress(iid, "cancelled", reason="closed")
 
     def _update_resolve_ui(self):
         """The hand-over button exists only in Resolve mode and works once a job is transcribed."""
@@ -1293,18 +1443,16 @@ class App(BaseTk):
             self.b_resolve.grid()
         else:
             self.b_resolve.grid_remove()
-        ready = any(it["state"] == "done" for it in jobs)
+        ready = bool(self._ready_jobs())
         off, on, pressed = self._resolve_bg
         self.b_resolve.configure(state="normal" if ready else "disabled", background=on if ready else off,
                                  activebackground=pressed if ready else off)
 
-    def _resolve_arrived(self, iids):
+    def _resolve_arrived(self):
         """A job from the DaVinci Resolve plugin: own countdown (or Start by hand)."""
-        self.tree.selection_set(iids)
         if self.cfg.resolve_countdown > 0:
             self._start_countdown(self.cfg.resolve_countdown, resolve=True)
-        else:
-            self._stop_countdown(silent=True)
+        elif self.countdown is None:
             self.l_status.config(text=T("resolve.waiting_start"))
 
     def _resolve_options(self, job, cfg: core.Config | None = None) -> core.JobOptions:
@@ -1350,21 +1498,19 @@ class App(BaseTk):
 
     def _hand_over(self, iids=None):
         """
-        "Hand over to DaVinci": the given jobs, else the selected transcribed ones, else all not handed over yet.
+        "Hand over to DaVinci": of the jobs not handed over yet the given ones, else the selected ones, else all.
         Afterwards the window is minimized (models stay loaded) or closed; the plugin comes to the front.
         """
-        done = [i for i, it in self.items.items() if it.get("job") and it["state"] == "done"]
-        sel = [i for i in self.tree.selection() if i in done]
-        if iids is not None:
-            targets = [i for i in iids if i in done and not self.items[i].get("handed")]
-        else:
-            targets = sel or [i for i in done if not self.items[i].get("handed")] or done
+        ready = self._ready_jobs()
+        targets = [i for i in (self.tree.selection() if iids is None else iids) if i in ready]
+        if iids is None:
+            targets = targets or ready
         handed = 0
         for iid in targets:
             it = self.items[iid]
             lang = it.get("lang")
-            if not lang or lang == "-":
-                lang = key_of(self.lang_choices, self.v_lang.get())
+            if not lang or lang == "-":              # lyrics: nothing was detected
+                lang = it["job"].language or self.cfg.default_language
                 lang = "" if lang == "auto" else lang
             try:
                 res = wt_resolve.hand_over(it["job"], it["out"], lang, encoding=self.cfg.encoding,
@@ -1382,7 +1528,7 @@ class App(BaseTk):
             self.l_status.config(text=T("resolve.log_handed", name=res.srt.name, n=res.cues, lang=res.lang,
                                         offset=i18n.secs(res.offset, 3)))
             handed += 1
-        if handed and self.cfg.resolve_close and not self._running():
+        if handed and self.cfg.resolve_close:
             self.after(400, self._close_now)
         elif handed:
             self.after(150, self.iconify)
@@ -1403,10 +1549,11 @@ class App(BaseTk):
             score=[(s, e, core.unsure_label(words)) for s, e, words in score] if score else None)
 
     def _close_now(self):
-        """After a hand-over, if switched on: close without asking (nothing is running)."""
-        if self._running():
+        """After a hand-over, if switched on: close without asking, unless something is still to do."""
+        if self._running() or self._ready_jobs() or any(it["state"] == "wait" for it in self.items.values()):
             self.iconify()
             return
+        self._release_jobs()
         self.destroy()
         os._exit(0)
 
@@ -1438,7 +1585,7 @@ class App(BaseTk):
             return
         if self.countdown <= 0:
             self.countdown = None
-            self.start()
+            self._auto_start()
             return
         self.l_status.config(text=T("resolve.countdown" if self.countdown_resolve else "main.countdown",
                                     n=self.countdown))
@@ -1452,6 +1599,7 @@ class App(BaseTk):
     def _stop_countdown(self, silent=False):
         if self.countdown is not None:
             self.countdown = None
+            self.auto = []
             if not silent:
                 self.l_status.config(text=T("main.countdown_stopped"))
             for i, it in self.items.items():
@@ -1529,9 +1677,6 @@ class App(BaseTk):
         if iids and iids[0] in self.items:
             self._open_path(self.items[iids[0]]["path"].parent)
 
-    def _open_ini(self):
-        self._open_path(self.ini_path)
-
     def _open_path(self, p: Path):
         try:
             if sys.platform == "win32":
@@ -1542,8 +1687,8 @@ class App(BaseTk):
             messagebox.showerror(APP_NAME, T("main.open_failed", path=p, err=e), parent=self)
 
     def restart(self):
-        """Restart (e.g. after changing the language) – with the same INI and the files of the list."""
-        files = [str(it["path"]) for it in self.items.values()]
+        """Restart (e.g. after changing the language) – with the same INI and the unfinished files of the list."""
+        files = [str(it["path"]) for it in self.items.values() if it["state"] != "done" and not it.get("job")]
         py = Path(sys.executable)
         try:
             subprocess.Popen([str(py), str(Path(__file__).resolve()), "--ini", str(self.ini_path), "--fresh"] + files,
@@ -1558,6 +1703,12 @@ class App(BaseTk):
         if self._running() and not messagebox.askyesno(
                 APP_NAME, T("main.quit_running"), parent=self):
             return
+        if self._running():
+            self._release_jobs()
+        elif not self._ask_release():
+            return
+        else:
+            self._release_jobs()
         self.destroy()
         os._exit(0)     # do not wait for running GPU work
 
@@ -1619,6 +1770,7 @@ class SettingsDialog(tk.Toplevel if tk else object):
         self.app  = app
         self.cfg  = core.Config(app.ini_path)
         self.vars: dict = {}
+        self.spins: dict = {}               # name of the Tcl variable → number field, for _show_field
         self.title(f"{T('set.title')} – {APP_NAME} {VERSION}")
         self.transient(app)
         s = app.scale
@@ -1626,7 +1778,7 @@ class SettingsDialog(tk.Toplevel if tk else object):
 
         body = ttk.Frame(self, padding=10)
         body.pack(fill="both", expand=True)
-        nb = ttk.Notebook(body)
+        nb = self.nb = ttk.Notebook(body)
         nb.pack(fill="both", expand=True)
         tabs = [("whisper", self._tab_whisper), ("vad", self._tab_vad), ("subs", self._tab_subs),
                 ("audio", self._tab_audio), ("langs", self._tab_langs), ("resolve", self._tab_resolve),
@@ -1645,12 +1797,16 @@ class SettingsDialog(tk.Toplevel if tk else object):
         b_ini = ttk.Button(bar, text=T("set.open_ini"), command=lambda: app._open_path(app.ini_path))
         b_ini.pack(side="left")
         tip(b_ini, "ini_open", app.scale)
-        ttk.Label(bar, text=T("set.backup_note"), foreground="#77767b").pack(side="left", padx=12)
+        ttk.Label(bar, text=T("set.backup_note"), foreground=GREY).pack(side="left", padx=12)
         ttk.Button(bar, text=T("set.save"), style="Accent.TButton", command=self._save).pack(side="right")
         ttk.Button(bar, text=T("main.cancel"), command=self.destroy).pack(side="right", padx=8)
         self.update_idletasks()
-        h = min(max(int(660 * s), self.winfo_reqheight()), self.winfo_screenheight() - int(80 * s))
-        self.geometry(f"{int(900 * s)}x{h}+{app.winfo_rootx() + 50}+{app.winfo_rooty() + 30}")
+        _, top, _, bottom = monitor_area(self, app.winfo_rootx() + 50, app.winfo_rooty() + 30)
+        bottom -= int(40 * s)                  # title bar
+        h = min(max(int(660 * s), self.winfo_reqheight()), bottom - top)
+        y = max(top, min(app.winfo_rooty() + 30, bottom - h))
+        self.geometry(f"{int(900 * s)}x{h}+{app.winfo_rootx() + 50}+{y}")
+        self.bind("<Escape>", lambda e: self.destroy())
         self.grab_set()
         self.focus_set()
 
@@ -1673,13 +1829,23 @@ class SettingsDialog(tk.Toplevel if tk else object):
         if hint is None:
             hint = T(f"set.{key}_hint") if i18n.has(f"set.{key}_hint") else ""
         if hint:
-            ttk.Label(f, text=hint, foreground="#77767b", wraplength=int(330 * self.app.scale),
+            ttk.Label(f, text=hint, foreground=GREY, wraplength=int(330 * self.app.scale),
                       justify="left").grid(row=r, column=2, sticky="w", padx=(12, 0))
 
     def _spin(self, f, sec, key, value, lo, hi, step=1, fmt=None):
+        return self._spinbox(f, self._var(sec, key, value), lo, hi, step, fmt, 8)
+
+    def _spinbox(self, f, var, lo, hi, step, fmt, width):
         kw = {"format": fmt} if fmt else {}
-        return ttk.Spinbox(f, from_=lo, to=hi, increment=step, width=8,
-                           textvariable=self._var(sec, key, value), **kw)
+        sp = ttk.Spinbox(f, from_=lo, to=hi, increment=step, width=width, textvariable=var, **kw)
+        self.spins.setdefault(str(var), sp)
+        return sp
+
+    def _show_field(self, var):
+        sp = self.spins[str(var.value if isinstance(var, SwitchVar) else var)]
+        self.nb.select(next(t for t in self.nb.tabs() if str(sp).startswith(t + ".")))
+        sp.focus_set()
+        sp.selection_range(0, "end")
 
     def _switch(self, f, r, key, sec, ini_key, value, default, lo, hi, step, fmt=None) -> SwitchVar:
         """
@@ -1716,8 +1882,7 @@ class SettingsDialog(tk.Toplevel if tk else object):
         return [lbl, *self._number(f, r, key, var, lo, hi, step, fmt)]
 
     def _number(self, f, r, key, var, lo, hi, step, fmt=None):
-        kw = {"format": fmt} if fmt else {}
-        sp = ttk.Spinbox(f, from_=lo, to=hi, increment=step, width=7, textvariable=var, **kw)
+        sp = self._spinbox(f, var, lo, hi, step, fmt, 7)
         sp.grid(row=r, column=1, sticky="w", padx=(8, 0), pady=2)
         unit = ttk.Label(f, text=T(f"set.sw_{key}_unit"))
         unit.grid(row=r, column=2, sticky="w", padx=(8, 0))
@@ -1749,7 +1914,7 @@ class SettingsDialog(tk.Toplevel if tk else object):
         ttk.Separator(f).grid(row=r + 1, column=0, columnspan=3, sticky="ew", pady=(2, 4))
         r += 2
         if i18n.has(f"set.sec_{key}_info"):
-            ttk.Label(f, text=T(f"set.sec_{key}_info"), foreground="#77767b", justify="left",
+            ttk.Label(f, text=T(f"set.sec_{key}_info"), foreground=GREY, justify="left",
                       wraplength=int(840 * self.app.scale)).grid(row=r, column=0, columnspan=3, sticky="w",
                                                                   pady=(0, 4))
             r += 1
@@ -1759,7 +1924,7 @@ class SettingsDialog(tk.Toplevel if tk else object):
         return ttk.Combobox(f, width=width, state="readonly", values=values, textvariable=self._var(sec, key, value))
 
     def _note(self, f, r, text):
-        ttk.Label(f, text=text, foreground="#77767b", wraplength=int(760 * self.app.scale),
+        ttk.Label(f, text=text, foreground=GREY, wraplength=int(760 * self.app.scale),
                   justify="left").grid(row=r, column=0, columnspan=3, sticky="w", pady=(14, 0))
 
     def _pick(self, var: tk.StringVar, folder=False):
@@ -1774,7 +1939,7 @@ class SettingsDialog(tk.Toplevel if tk else object):
         c = self.cfg
         mf = ttk.Frame(f)
         v_model = self._var("Whisper", "model", c.model)
-        ttk.Combobox(mf, width=34, values=["large-v3", "large-v2", "large-v3-turbo"], textvariable=v_model).pack(side="left")
+        ttk.Combobox(mf, width=68, values=["large-v3", "large-v2", "large-v3-turbo"], textvariable=v_model).pack(side="left")
         ttk.Button(mf, text=T("set.folder"), command=lambda: self._pick(v_model, folder=True)).pack(side="left", padx=6)
         self._row(f, 0, "model", mf, wide=True)
         self._row(f, 1, "beam", self._spin(f, "Whisper", "beam_size", c.beam_size, 1, 50))
@@ -1809,8 +1974,11 @@ class SettingsDialog(tk.Toplevel if tk else object):
             cb = ttk.Checkbutton(f, text=text, variable=self._var("Gaps", key, val, True))
             cb.grid(row=r, column=0, columnspan=3, sticky="w", pady=3)
             tip(cb, tkey, self.app.scale)
-        self._row(f, 9, "gap_min", self._spin(f, "Gaps", "min_length", f"{c.gap_min:g}", 0.5, 30, 0.5, "%.1f"))
-        self._row(f, 10, "gap_margin", self._spin(f, "Gaps", "margin_db", f"{c.gap_margin:g}", 2, 30, 1))
+        sp_min = self._spin(f, "Gaps", "min_length", f"{c.gap_min:g}", 0.5, 30, 0.5, "%.1f")
+        sp_margin = self._spin(f, "Gaps", "margin_db", f"{c.gap_margin:g}", 2, 30, 1)
+        self._row(f, 9, "gap_min", sp_min)
+        self._row(f, 10, "gap_margin", sp_margin)
+        self._bind_state(self.vars[("Gaps", "enabled")], [cb, sp_min, sp_margin])      # cb: the last tick box, write_srt
 
         ttk.Separator(f).grid(row=11, column=0, columnspan=3, sticky="ew", pady=12)
         score = self._score_switch(f, 12)
@@ -1832,7 +2000,6 @@ class SettingsDialog(tk.Toplevel if tk else object):
         3 lyrics with their own rules.
         """
         c, sc = self.cfg, self.app.scale
-        grey = "#77767b"
 
         r = self._section(f, 0, "split")
         self._switch(f, r, "max_duration", "Layout", "max_duration", c.max_duration, 7, 1, 60, 0.5, "%.1f")
@@ -1854,7 +2021,7 @@ class SettingsDialog(tk.Toplevel if tk else object):
         w = self._sub_row(f, r, "pause", self._var("Layout", "pause", f"{c.pause:g}"), 0.5, 30, 0.5, "%.1f",
                           indent=False)
         tip(w, "pause", sc)
-        ttk.Label(f, text=T("set.pause_split"), foreground=grey).grid(row=r + 1, column=0, columnspan=3, sticky="w")
+        ttk.Label(f, text=T("set.pause_split"), foreground=GREY).grid(row=r + 1, column=0, columnspan=3, sticky="w")
         smooth = self._var("Layout", "smooth", c.smooth, True)
         cb = self._switch_head(f, r + 2, "smooth", smooth)
         w = [self._text_row(f, r + 3, "smooth_short")]
@@ -1862,7 +2029,7 @@ class SettingsDialog(tk.Toplevel if tk else object):
                            0, 30, 0.5, "%.1f")
         self._bind_state(smooth, w)
         tip([cb] + w, "smooth", sc)
-        ttk.Label(f, text=T("set.smooth_off"), foreground=grey).grid(row=r + 5, column=0, columnspan=3, sticky="w",
+        ttk.Label(f, text=T("set.smooth_off"), foreground=GREY).grid(row=r + 5, column=0, columnspan=3, sticky="w",
                                                                     pady=(2, 0))
 
         r = self._section(f, r + 6, "lyrics")
@@ -1894,7 +2061,7 @@ class SettingsDialog(tk.Toplevel if tk else object):
         self.lang_buf = {"*": {"repl": repl("Replacements")}}
         self.lang_tabs = lang_tabs()
         for code, _ in self.lang_tabs[:-1]:
-            self.lang_buf[code] = {"prompt": " ".join(c.raw("Prompt", code).split()),
+            self.lang_buf[code] = {"prompt": c.prompt(code),
                                    "filler": clean_list(c.raw("Filler", code)),
                                    "dangling": clean_list(c.raw("Dangling", code)),
                                    "abbrev": clean_abbrev(c.raw("Abbreviations", code, core.ABBREVIATIONS.get(code, ""))),
@@ -1914,6 +2081,8 @@ class SettingsDialog(tk.Toplevel if tk else object):
         cb.pack(side="left", padx=8)
         cb.bind("<<ComboboxSelected>>", lambda e: self._switch_lang())
         tip(cb, "lang_select", self.app.scale)
+        self.l_pinfo = ttk.Label(top)
+        self.l_pinfo.pack(side="left", padx=12)
 
         f.columnconfigure(1, weight=1)
         f.rowconfigure(5, weight=1)
@@ -1956,22 +2125,20 @@ class SettingsDialog(tk.Toplevel if tk else object):
         mf = ttk.Frame(f)
         mf.grid(row=7, column=1, columnspan=2, sticky="w", pady=(8, 0))
         self.v_lmodel = tk.StringVar()
-        self.e_lmodel = ttk.Entry(mf, width=44, textvariable=self.v_lmodel)
+        self.e_lmodel = ttk.Entry(mf, width=68, textvariable=self.v_lmodel)
         self.e_lmodel.pack(side="left")
         self.b_lmodel = ttk.Button(mf, text=T("set.folder"), command=lambda: self._pick(self.v_lmodel, folder=True))
         self.b_lmodel.pack(side="left", padx=6)
-        ttk.Label(mf, text=T("set.empty_default"), foreground="#77767b").pack(side="left", padx=6)
+        ttk.Label(mf, text=T("set.empty_default"), foreground=GREY).pack(side="left", padx=6)
         self.l_lcompute = lbl(8, T("set.compute"), "lang_compute", indent=20)
         self.v_lcompute = tk.StringVar()
-        self.c_lcompute = ttk.Combobox(f, state="readonly", width=18, textvariable=self.v_lcompute,
+        self.c_lcompute = ttk.Combobox(f, state="readonly", width=26, textvariable=self.v_lcompute,
                                        values=[T("set.compute_inherit"), *core.COMPUTE_TYPES])
         self.c_lcompute.grid(row=8, column=1, sticky="w", pady=(8, 0))
         self.v_lno_prompt = tk.BooleanVar()
         self.cb_lno_prompt = ttk.Checkbutton(f, text=T("set.lang_no_prompt"), variable=self.v_lno_prompt)
         self.cb_lno_prompt.grid(row=9, column=1, columnspan=2, sticky="w", pady=(6, 0))
         tip(self.cb_lno_prompt, "lang_no_prompt", self.app.scale)
-        self.l_pinfo = ttk.Label(f, foreground="#77767b")
-        self.l_pinfo.grid(row=10, column=1, columnspan=2, sticky="w", pady=(6, 0))
         self.cur_lang = "de"
         self.v_lmodel.trace_add("write", lambda *_: self._own_model_state())
         self.v_luse.trace_add("write", lambda *_: self._own_model_state())
@@ -1991,7 +2158,7 @@ class SettingsDialog(tk.Toplevel if tk else object):
         b.pack(side="left", padx=(14, 0))
         self._row(pg, 0, "resolve_status", pf, hint="")
         tip(b, "resolve_install", sc)
-        self._row(pg, 1, "resolve_target", ttk.Label(pg, text=str(wt_resolve.scripts_dir()), foreground="#77767b",
+        self._row(pg, 1, "resolve_target", ttk.Label(pg, text=str(wt_resolve.scripts_dir()), foreground=GREY,
                                                      wraplength=int(760 * sc), justify="left"), hint="")
 
         r = self._section(f, r + 1, "resolve_analysis")
@@ -1999,11 +2166,13 @@ class SettingsDialog(tk.Toplevel if tk else object):
             cb = ttk.Checkbutton(f, text=T(f"set.resolve_{key}"), variable=self._var("Resolve", key, value, True))
             cb.grid(row=r + i, column=0, columnspan=3, sticky="w", pady=3)
             tip(cb, f"resolve_{key}", sc)
+            if key == "track_gaps":
+                self._bind_state(self.vars[("Gaps", "enabled")], [cb])
         self._score_switch(f, r + 2, "resolve_score")
 
         r = self._section(f, r + 3, "resolve_jobs")
         self._switch(f, r, "resolve_countdown", "Resolve", "countdown", c.resolve_countdown, 10, 1, 600, 1)
-        ttk.Label(f, text=T("set.resolve_countdown_off"), foreground="#77767b").grid(
+        ttk.Label(f, text=T("set.resolve_countdown_off"), foreground=GREY).grid(
             row=r + 1, column=0, columnspan=3, sticky="w", pady=(2, 0))
         for i, (key, value) in enumerate((("auto_hand_over", c.resolve_auto), ("close_after", c.resolve_close))):
             cb = ttk.Checkbutton(f, text=T(f"set.resolve_{key}"), variable=self._var("Resolve", key, value, True))
@@ -2112,11 +2281,11 @@ class SettingsDialog(tk.Toplevel if tk else object):
 
     def _prompt_info(self):
         if self.cur_lang == "*":
-            self.l_pinfo.config(text=T("set.repl_all"))
+            self.l_pinfo.config(text=T("set.repl_all"), foreground=GREY)
             return
         n = len(" ".join(self.t_prompt.get("1.0", "end-1c").split()))
         warn = "  ·  " + T("set.prompt_long") if n > 600 else ""
-        self.l_pinfo.config(text=T("set.prompt_chars", n=n) + warn)
+        self.l_pinfo.config(text=T("set.prompt_chars", n=n) + warn, foreground=ORANGE if warn else GREY)
 
     @staticmethod
     def _parse_repl(text: str, label: str) -> list[tuple[str, str]]:
@@ -2125,7 +2294,7 @@ class SettingsDialog(tk.Toplevel if tk else object):
             s = line.strip()
             if not s or s[0] in ";#":
                 continue
-            if "=" not in s or not s.split("=", 1)[0].strip():
+            if "=" not in s or s[0] in "=[":           # "[…" would start a section in the INI
                 raise ValueError(T("set.repl_error", lang=label, line=i, text=s))
             k, v = s.split("=", 1)
             entries.append((k.strip(), v.strip()))
@@ -2134,7 +2303,7 @@ class SettingsDialog(tk.Toplevel if tk else object):
     # ── Save ───────────────────────────────────────────────────────────────────
 
     def _save(self):
-        values, sections = {}, {}
+        values, sections, field = {}, {}, None
         try:
             for key, var in self.vars.items():
                 if str(var.get()) == self.orig_vars[key]:
@@ -2147,14 +2316,14 @@ class SettingsDialog(tk.Toplevel if tk else object):
                     v = key_of(self.ui_langs, v)
                 if key in self.NUMERIC and not (isinstance(var, SwitchVar) and not var.on.get()):   # off = "0"
                     cast, lo, hi, row = self.NUMERIC[key]
-                    name = T(f"set.{row}")
+                    name, field = T(f"set.{row}"), var
                     try:
                         n = cast(v.replace(",", "."))
                     except ValueError:
                         raise ValueError(T("main.err_number", name=name, value=v)) from None
                     if not lo <= n <= hi:
                         raise ValueError(T("main.err_range", name=name, lo=lo, hi=hi))
-                    v = f"{n:g}" if cast is float else str(n)
+                    v, field = f"{n:g}" if cast is float else str(n), None
                 values[key] = v
             if self.vars[("Layout", "smooth")].get():
                 try:
@@ -2163,6 +2332,7 @@ class SettingsDialog(tk.Toplevel if tk else object):
                 except ValueError:
                     pause, hold = 1, 0                # an invalid number was already reported above
                 if hold >= pause:
+                    field = self.vars[("Layout", "pause_hold")]
                     raise ValueError(T("set.err_hold", hold=f"{hold:g}", pause=f"{pause:g}"))
             if values.get(("Whisper", "model"), "x") == "":
                 raise ValueError(T("set.model_empty"))
@@ -2196,6 +2366,8 @@ class SettingsDialog(tk.Toplevel if tk else object):
                     values[("Whisper", f"use_prompt.{code}")] = "0" if buf["no_prompt"] else "1"
         except ValueError as e:
             messagebox.showerror(T("set.title"), str(e), parent=self)
+            if field is not None:
+                self._show_field(field)
             return
 
         if not values and not sections:
@@ -2212,8 +2384,9 @@ class SettingsDialog(tk.Toplevel if tk else object):
         self.app._append_log(i18n.tag("info") + Tn("set.saved_log", n) + "\n")
         self.app.l_status.config(text=T("set.saved"))
         self.destroy()
-        if ("System", "ui_language") in values and not self.app._running() and messagebox.askyesno(
-                T("set.ui_language"), T("set.restart_ask"), parent=self.app):
+        if ("System", "ui_language") not in values or self.app._running() or self.app._open_jobs():
+            return
+        if messagebox.askyesno(T("set.ui_language"), T("set.restart_ask"), parent=self.app):
             self.app.restart()
 
 
@@ -2250,18 +2423,19 @@ class CompareDialog(tk.Toplevel if tk else object):
             ttk.Button(f, text="…", width=3, command=lambda v=v, k=key: self._pick(v, k)).grid(
                 row=2 * r, column=3, padx=(6, 0), pady=(6, 0))
             if i18n.has(f"cmpdlg.{key}_hint"):
-                ttk.Label(f, text=T(f"cmpdlg.{key}_hint"), foreground="#77767b").grid(row=2 * r + 1, column=1, columnspan=2, sticky="w")
+                ttk.Label(f, text=T(f"cmpdlg.{key}_hint"), foreground=GREY).grid(row=2 * r + 1, column=1, columnspan=2, sticky="w")
             tip((chip, e), tkey, s)
-        ttk.Label(f, foreground="#77767b", wraplength=int(760 * s), justify="left", text=T("cmpdlg.info")).grid(
+        ttk.Label(f, foreground=GREY, wraplength=int(760 * s), justify="left", text=T("cmpdlg.info")).grid(
             row=8, column=0, columnspan=4, sticky="w", pady=(12, 0))
         bar = ttk.Frame(f)
         bar.grid(row=9, column=0, columnspan=4, sticky="ew", pady=(14, 0))
-        self.l_busy = ttk.Label(bar, foreground="#77767b")
+        self.l_busy = ttk.Label(bar, foreground=GREY)
         self.l_busy.pack(side="left")
         self.b_run = ttk.Button(bar, text=T("cmpdlg.run"), style="Accent.TButton", command=self._run)
         self.b_run.pack(side="right")
         ttk.Button(bar, text=T("main.cancel"), command=self.destroy).pack(side="right", padx=8)
         self.bind("<Return>", lambda e: self._run())
+        self.bind("<Escape>", lambda e: self.destroy())
         self.grab_set()
         self.focus_set()
 
@@ -2275,6 +2449,8 @@ class CompareDialog(tk.Toplevel if tk else object):
             var.set(str(Path(p)))
 
     def _run(self):
+        if self.b_run.instate(["disabled"]):        # Return also comes while a comparison is running
+            return
         a, b, ref, media = (self.vars[k].get().strip().strip('"') for k in ("a", "b", "ref", "media"))
         if not b and not ref:
             messagebox.showerror(T("cmpdlg.title"), T("cmpdlg.need_two"), parent=self)
@@ -2295,7 +2471,7 @@ class CompareDialog(tk.Toplevel if tk else object):
             try:
                 m = media
                 if m and Path(m).suffix.lower() not in wt_compare.AUDIO_EXT:
-                    m = wt_compare.make_audio_preview(m, out.with_suffix(".m4a"), ffmpeg) or m
+                    m = wt_compare.make_audio_preview(m, out.parent, ffmpeg) or m
                 res = wt_compare.compare(a, b or None, ref or None, media=m or None, report_dir=out.parent)
                 self._result = (res, wt_compare.write_report(res, out), None)
             except Exception as e:
@@ -2324,7 +2500,8 @@ class CompareDialog(tk.Toplevel if tk else object):
 
 # ─── Without window ───────────────────────────────────────────────────────────
 
-def run_console(ini: Path, files: list[str]) -> int:
+def run_console(ini: Path, paths: list[str]) -> int:
+    i18n.utf8_output()
     ensure_ini(ini)
     print(i18n.line("info", "main.version", app=APP_NAME, version=VERSION, folder=HERE))
     cfg = core.Config(ini)
@@ -2332,17 +2509,20 @@ def run_console(ini: Path, files: list[str]) -> int:
         print(f"{i18n.tag('warn')}{w}")
     opts   = core.JobOptions.from_config(cfg)
     engine = core.Engine(cfg)
-    ok = err = 0
+    files, problems = expand_paths(paths)
+    for text in problems:
+        print(f"{i18n.tag('warn')}{text}")
+    ok, err = 0, len(problems)
     t_all = time.perf_counter()
     for n, f in enumerate(files, 1):
-        print(f"\n━━ [{n}/{len(files)}] {Path(f).name} ━━")
+        print(f"\n━━ [{n}/{len(files)}] {f.name} ━━")
         try:
             engine.process(f, opts)
             ok += 1
         except Exception as e:
             if not isinstance(e, core.ToolError):
                 traceback.print_exc()
-            print(f"{i18n.tag('error')}{Path(f).name}: {e}")
+            print(f"{i18n.tag('error')}{f.name}: {e}")
             err += 1
     print(f"\n{i18n.tag('done')}" + T("main.finished", ok=ok) + (Tn("main.finished_err", err) if err else "")
           + " · " + T("main.total", time=fmt_dur(time.perf_counter() - t_all)))
@@ -2378,7 +2558,7 @@ def main():
     if state == "ok":
         return          # window of this version is already open – the files were handed over to it
     _dpi_aware()
-    app = App(Path(args.ini), args.files)
+    app = App(Path(args.ini), args.files, auto_start=not args.fresh)
     if state == "other":
         # an older/other version is still open: say so clearly instead of silently showing the old window
         msg = T("main.other_instance", version=other) if other else T("main.other_instance_old")
@@ -2387,15 +2567,21 @@ def main():
     app.mainloop()
 
 
+def crashed(tb: str) -> int:
+    """→ exit code; without a window nobody would close a dialog."""
+    ERROR_LOG.write_text(tb, encoding="utf-8")
+    if "--nogui" not in sys.argv:
+        try:
+            messagebox.showerror(APP_NAME, f"{tb[-1500:]}\n\nDetails: {ERROR_LOG}")
+            return 1
+        except Exception:
+            pass
+    print(tb, file=sys.__stderr__)
+    return 1
+
+
 if __name__ == "__main__":
     try:
         main()
-    except SystemExit:
-        raise
     except Exception:
-        tb = traceback.format_exc()
-        ERROR_LOG.write_text(tb, encoding="utf-8")
-        try:
-            messagebox.showerror(APP_NAME, f"{tb[-1500:]}\n\nDetails: {ERROR_LOG}")
-        except Exception:
-            print(tb, file=sys.__stderr__)
+        sys.exit(crashed(traceback.format_exc()))

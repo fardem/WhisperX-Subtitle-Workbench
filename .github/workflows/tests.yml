@@ -1,7 +1,7 @@
 name: Tests
 
-# Runs the tests on every push and pull request. They need only numpy and
-# pytest – no GPU, no WhisperX, no models.
+# Runs the tests on every push and pull request. They need numpy, pytest
+# and lupa (tests of the plugin) – no GPU, no WhisperX, no models.
 on:
   push:
   pull_request:
@@ -13,6 +13,7 @@ jobs:
   tests:
     name: ${{ matrix.os }} · Python ${{ matrix.python }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -21,9 +22,12 @@ jobs:
           - { os: ubuntu-latest,  python: "3.10" }
           - { os: ubuntu-latest,  python: "3.13" }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
-      - run: python -m pip install "numpy>=2.1" pytest
-      - run: python -m pytest -q
+      - run: python -m pip install "numpy>=2.1" pytest lupa
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a python -m pytest -q -p no:faulthandler
+      - if: runner.os == 'Windows'
+        run: python -m pytest -q -p no:faulthandler

@@ -11,6 +11,9 @@ local MOCK = { calls = {}, page = "edit", renders = {}, presets = { "Default" },
                saved = 0, playing = false, version = "21.1.2.10" }
 _G.MOCK = MOCK
 
+-- Without ffi the plugin starts the Workbench with os.execute, which the test records, not with ShellExecuteA.
+package.loaded.ffi, package.preload.ffi = nil, function() error("no ffi in the tests") end
+
 local function record(name, ...)
   MOCK.calls[#MOCK.calls + 1] = { name, ... }
 end
@@ -248,7 +251,8 @@ end
 -- ─── Project ─────────────────────────────────────────────────────────────────
 
 local P = {}
-function P:GetName() return "Test project" end
+function P:GetName() return MOCK.project_name or "Test project" end
+function P:GetUniqueId() return MOCK.project_id or "PR-1" end
 function P:GetCurrentTimeline() return MOCK.timeline and MOCK.timeline.api or nil end
 function P:GetTimelineCount() return #MOCK.timelines end
 function P:GetTimelineByIndex(i) return MOCK.timelines[i] and MOCK.timelines[i].api end

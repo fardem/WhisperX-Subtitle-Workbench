@@ -3,7 +3,7 @@ Core of the Workbench without user interface: INI, audio, WhisperX and MMS_FA, s
 torch, whisperx, torchaudio and uroman are imported only when a step needs them.
 """
 
-import configparser
+import errno
 import gc
 import json
 import logging
@@ -15,7 +15,9 @@ import textwrap
 import threading
 import time
 import unicodedata
+from bisect import bisect_right
 from dataclasses import dataclass, field, replace
+from itertools import accumulate
 from pathlib import Path
 
 import numpy as np
@@ -33,7 +35,8 @@ CHARS_RANGE = (10, 400)
 LINES_RANGE = (1, 5)
 COMPUTE_TYPES = ("float16", "bfloat16", "float32", "int8_float16", "int8")
 MEDIA_EXT = (".mp3", ".mp4", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus",
-             ".mkv", ".avi", ".mov", ".webm", ".wma")
+             ".mkv", ".avi", ".mov", ".webm", ".wma", ".mts", ".m2ts", ".mxf", ".m4v", ".mpg", ".mpeg", ".wmv",
+             ".aif", ".aiff")
 
 PUNCT         = ('.', ',', '?', '!', ';', ':', '،', '؛', '؟')
 COMMA         = (',', '،')
@@ -94,7 +97,7 @@ def compile_replacements(items) -> list:
     """Replace whole words/phrases only, case-insensitive, longest first."""
     patterns = []
     for wrong, right in sorted(items, key=lambda kv: -len(kv[0])):
-        wrong = wrong.strip()
+        wrong = wrong.strip().replace('i\u0307', 'i')      # configparser lower-cases İ to i + U+0307
         if wrong:
             pat = re.compile(r'(?<!\w)' + re.escape(wrong) + r'(?!\w)', re.IGNORECASE)
             patterns.append((pat, right.strip()))
@@ -144,6 +147,16 @@ class Layout:
     balance:      bool  = False     # sentence mode: distribute the words evenly over the lines
 
 
+# Prompts of older INI templates: with them Whisper leaves out whole sentences, so they count as empty.
+OLD_TEMPLATE_PROMPTS = {"Transkript einer Rede auf Deutsch.", "Transcript of a speech in English.",
+                        "Türkçe bir konuşmanın dökümü.", "تفريغ نصي لخطاب باللغة العربية."}
+
+
+def own_prompt(text: str) -> str:
+    text = " ".join(text.split())
+    return "" if text in OLD_TEMPLATE_PROMPTS else text
+
+
 def _bool(v: str) -> bool:
     return v.strip().lower() in ("1", "true", "ja", "yes", "on")
 
@@ -154,13 +167,13 @@ class Config:
     def __init__(self, path):
         self.path     = Path(path)
         self.warnings: list[str] = []
-        self._cp      = configparser.ConfigParser(delimiters=('=',), interpolation=None, strict=False)
-        try:
-            if not self._cp.read(self.path, encoding='utf-8-sig'):
-                self.warnings.append(T("core.ini_missing", path=self.path))
-        except configparser.Error as e:
-            self.warnings.append(T("core.ini_broken", err=e.__class__.__name__))
-            self._cp = configparser.ConfigParser()
+        self._cp, bad, utf8 = i18n.read_ini(self.path)
+        if not self.path.is_file():
+            self.warnings.append(T("core.ini_missing", path=self.path))
+        if bad:
+            self.warnings.append(T("core.ini_lines", lines=", ".join(map(str, bad))))
+        if not utf8:
+            self.warnings.append(T("core.ini_ansi"))
         self._rules: dict[str, LangRules] = {}
 
         g = self._get
@@ -175,7 +188,7 @@ class Config:
         self.default_language  = g("Menu", "language", "auto").lower()
         self.default_mode      = g("Menu", "mode", "sentence").lower()
         self.prompt_mode       = g("Menu", "prompt_mode", "ini").lower()
-        self.custom_prompt     = " ".join(g("Menu", "custom_prompt", "").split())
+        self.custom_prompt     = own_prompt(g("Menu", "custom_prompt", ""))
         self.live_lines        = g("Menu", "live_lines", True, _bool)
         # Whisper
         self.model             = g("Whisper", "model", "large-v3")
@@ -204,7 +217,7 @@ class Config:
         self.lyrics_suffix     = g("Output", "lyrics_suffix", ".lyric.srt")
         self.encoding          = g("Output", "encoding", "utf-8")
         # Layout
-        self.default_lines     = g("Layout", "default_lines", 1, int)
+        self.default_lines     = max(g("Layout", "default_lines", 1, int), 1)
         # A missing default_cue_chars takes the old key default_chars (characters per line) × default_lines.
         self.default_cue_chars = g("Layout", "default_cue_chars",
                                    g("Layout", "default_chars", 45, int) * self.default_lines, int)
@@ -238,6 +251,11 @@ class Config:
         self.resolve_close_warning = g("Resolve", "close_plugin_warning", False, _bool)
         self.resolve_skip      = g("Resolve", "skip_plugin_update", "")
 
+        try:
+            "a".encode(self.encoding)
+        except LookupError:
+            self.warnings.append(T("core.ini_unknown", entry=f"[Output] encoding={self.encoding!r}", default="utf-8"))
+            self.encoding = "utf-8"
         if self.score_threshold != 0 and not SCORE_MIN <= self.score_threshold <= SCORE_MAX:
             self.warnings.append(T("core.ini_invalid", entry=f"[Score] threshold={self.score_threshold:g}",
                                    default="0"))
@@ -259,6 +277,9 @@ class Config:
 
     def _section(self, name) -> dict:
         return dict(self._cp[name]) if self._cp.has_section(name) else {}
+
+    def prompt(self, lang: str) -> str:
+        return own_prompt(self._section("Prompt").get(lang, ""))
 
     def raw(self, section, key, default="") -> str:
         """Value as written in the INI (for the settings dialog)."""
@@ -308,7 +329,7 @@ class Config:
             abbrev = self._section("Abbreviations")      # a language without an entry gets the built-in list
             self._rules[lang] = LangRules(
                 lang        = lang,
-                prompt      = " ".join(self._section("Prompt").get(lang, "").split()),
+                prompt      = self.prompt(lang),
                 fillers     = words("Filler"),
                 dangling    = words("Dangling"),
                 repl_word   = compile_replacements([(k, v) for k, v in repl.items() if ' ' not in k.strip()]),
@@ -333,7 +354,11 @@ def load_audio(path, ffmpeg: str, audio_filter: str | None = None) -> np.ndarray
         raise ToolError(T("core.ffmpeg_missing", path=ffmpeg)) from None
     if proc.returncode != 0:
         err = proc.stderr.decode("utf-8", "replace").strip().splitlines()
-        raise ToolError("ffmpeg: " + (err[-1] if err else T("core.exit_code", code=proc.returncode)))
+        if any("does not contain any stream" in line for line in err):
+            raise ToolError(T("core.no_audio"))
+        # the first line names the cause, the last one only says "Error opening output files"
+        raise ToolError("ffmpeg: " + (re.sub(r"^\[[^]]*\] *", "", err[0]) if err
+                                      else T("core.exit_code", code=proc.returncode)))
     audio = np.frombuffer(proc.stdout, np.int16).astype(np.float32) / 32768.0
     if audio.size == 0:
         raise ToolError(T("core.no_audio"))
@@ -367,6 +392,35 @@ def collect_words(result: dict) -> list[dict]:
     return words
 
 
+def trim_word_ends(result: dict):
+    """A word that is too long for its letters ends with its last letter: whisperx also gives it the silence after it."""
+    for seg in result.get('segments', []):
+        words, letters = seg.get('words', []), [[]]
+        for c in seg.pop('chars', None) or []:
+            if c['char'] == ' ':
+                letters.append([])
+            elif c['char'].isalnum() and 'start' in c:
+                letters[-1].append(c['start'])
+            else:
+                letters[-1].append(None)
+        letters = [g for g in letters if g]
+        if len(letters) != len(words):
+            continue
+        for w, starts in zip(words, letters):
+            starts = [t for t in starts if t is not None]
+            limit = 0.6 + sum(0.1 * c.isalpha() + 0.35 * c.isdigit() for c in w['word'])
+            if not starts or w['end'] - w['start'] <= limit:
+                continue
+            runs = [[starts[0]]]
+            for t in starts[1:]:
+                if t - runs[-1][-1] > 0.7:
+                    runs.append([])
+                runs[-1].append(t)
+            w['end'] = min(w['end'], max(runs, key=len)[-1] + 0.4)
+        if words and 'end' in words[-1]:
+            seg['end'] = min(seg['end'], words[-1]['end'])
+
+
 def cues_raw(result: dict, rules: LangRules, pause: float = 0.0) -> list:
     """
     WhisperX segments unchanged (1 segment = 1 cue) – except at a real pause (longer than
@@ -392,14 +446,47 @@ def cues_raw(result: dict, rules: LangRules, pause: float = 0.0) -> list:
     return cues
 
 
-def cues_word(words: list[dict], rules: LangRules) -> list:
-    """Word by word, fillers removed, replacements applied."""
-    cues = []
+def clean_words(words: list[dict], rules: LangRules, pause: float = 0.0) -> list[dict]:
+    """Word replacements, fillers and phrase replacements on the word list, before any line or subtitle break."""
+    clean = []
+
+    def drop(text):                           # pass the sentence end of a removed word ("uh.") on to the previous one
+        if text.endswith(SENTENCE_END) and clean and not clean[-1]['word'].endswith(PUNCT):
+            clean[-1]['word'] += text[-1]
+
     for w in words:
-        text = apply_replacements(w['word'].strip(), rules.repl_word)
-        if norm(text, rules.lang) not in rules.fillers:
-            cues.append((w['start'], w['end'], [text]))
-    return cues
+        old = w['word'].strip()
+        t = apply_replacements(old, rules.repl_word)
+        if not t:
+            continue
+        if norm(t, rules.lang) in rules.fillers or (t != old and not norm(t, rules.lang)):
+            drop(t)
+        else:
+            clean.append({'word': t, 'start': w['start'], 'end': w['end']})
+
+    for pat, right in rules.repl_phrase:
+        text  = " ".join(w['word'] for w in clean)
+        ends  = list(accumulate(len(w['word']) + 1 for w in clean))      # position of the next word in text
+        for m in reversed(list(pat.finditer(text))):
+            a, b = bisect_right(ends, m.start()), bisect_right(ends, m.end() - 1)
+            old = clean[a:b + 1]
+            if any(0 < pause < y['start'] - x['end'] for x, y in zip(old, old[1:])):
+                continue
+            new = (text[ends[a - 1] if a else 0:m.start()] + right + text[m.end():ends[b] - 1]).split()
+            start, step = old[0]['start'], (old[-1]['end'] - old[0]['start']) / max(len(new), 1)
+            tail = clean[b + 1:]
+            del clean[a:]
+            if norm("".join(new), rules.lang):
+                clean += [{**w, 'word': t} for w, t in zip(old, new)] if len(new) == len(old) else [
+                    {'word': t, 'start': start + i * step, 'end': start + (i + 1) * step} for i, t in enumerate(new)]
+            elif new:
+                drop(new[-1])
+            clean += tail
+    return clean
+
+
+def cues_word(words: list[dict], rules: LangRules, pause: float = 0.0) -> list:
+    return [(w['start'], w['end'], [w['word']]) for w in clean_words(words, rules, pause)]
 
 
 LINE_BREAK_AFTER = (',', ';', ':', '،', '؛', '…') + SENTENCE_END   # not '-': "Ein- / und Ausgang"
@@ -474,10 +561,11 @@ def wrap_greedy(words: list[dict], max_chars: int) -> list[list[dict]]:
     return lines + [line] if line else lines
 
 
-def glue_words(words: list[dict], rules: LangRules) -> list[dict]:
+def glue_words(words: list[dict], rules: LangRules, pause: float = 0.0) -> list[dict]:
     """
     Merge abbreviations ("Dr.", "z. B.") and, in German/Turkish, ordinals ("6.") with the next word into
-    one unit, so no line break, new subtitle or sentence end falls between them ("Prof. Dr. Müller").
+    one unit, so no line break, new subtitle or sentence end falls between them ("Prof. Dr. Müller") – not across
+    a real pause.
     """
     n = len(words)
     keys = [abbr_key(w['word'], rules.lang) for w in words]
@@ -494,7 +582,7 @@ def glue_words(words: list[dict], rules: LangRules) -> list[dict]:
         i += 1
     out: list[dict] = []
     for i, w in enumerate(words):
-        if out and glue[i - 1]:
+        if out and glue[i - 1] and not 0 < pause < w['start'] - words[i - 1]['end']:
             prev = out[-1]
             out[-1] = {'word': f"{prev['word']} {w['word']}", 'start': prev['start'], 'end': w['end']}
         else:
@@ -509,22 +597,10 @@ def cues_sentence(words: list[dict], rules: LangRules, layout: Layout) -> list:
     def is_sentence_end(t):
         return t.endswith(SENTENCE_END) and not (rules.ordinal and ORDINAL.fullmatch(t))
 
-    # Build a clean word list
-    clean = []
-    for w in words:
-        t = apply_replacements(w['word'].strip(), rules.repl_word)
-        if not t:
-            continue
-        if norm(t, lang) in rules.fillers:
-            # pass the sentence end of a filler ("uh.") on to the previous word
-            if t.endswith(SENTENCE_END) and clean and not clean[-1]['word'].endswith(PUNCT):
-                clean[-1]['word'] += t[-1]
-            continue
-        clean.append({'word': t, 'start': w['start'], 'end': w['end']})
-
+    clean = clean_words(words, rules, layout.pause)
     if not clean:
         return []
-    clean = glue_words(clean, rules)          # "Dr. Müller" is one unit from here on
+    clean = glue_words(clean, rules, layout.pause)          # "Dr. Müller" is one unit from here on
 
     def is_dangling(w):
         last = w['word'].split()[-1]          # of a unit like "z. B. am" the last word counts
@@ -611,6 +687,27 @@ def cues_sentence(words: list[dict], rules: LangRules, layout: Layout) -> list:
 
     flush_block()
 
+    # ── A rest of one word: choose the break of the last two subtitles again ───
+    def fits(ws):
+        return len(wrap_greedy(ws, layout.max_chars)) <= layout.max_lines and (
+            layout.max_duration <= 0 or ws[-1]['end'] - ws[0]['start'] <= layout.max_duration)
+
+    def cost(upper, lower):
+        size = lambda ws: sum(len(w['word']) + 1 for w in ws)
+        last = upper[-1]
+        return abs(size(upper) - size(lower)) + layout.max_chars * (
+            is_dangling(last) - last['word'].endswith(LINE_BREAK_AFTER))
+
+    for n in range(1, len(segments)):
+        head, rest = ([w for ln in seg for w in ln] for seg in segments[n - 1:n + 1])
+        if len(rest) > 1 or is_sentence_end(head[-1]['word']) \
+                or 0 < layout.pause < rest[0]['start'] - head[-1]['end']:
+            continue
+        cuts = [k for k in range(2, len(head)) if fits(head[:k]) and fits(head[k:] + rest)]
+        if cuts:
+            k = min(cuts, key=lambda k: cost(head[:k], head[k:] + rest))
+            segments[n - 1:n + 1] = [wrap_greedy(ws, layout.max_chars) for ws in (head[:k], head[k:] + rest)]
+
     # ── Line balancing ─────────────────────────────────────────────────────────
     if layout.balance:
         segments = [balance_lines([w for ln in seg for w in ln], len(seg), layout.max_chars, is_dangling)
@@ -620,7 +717,7 @@ def cues_sentence(words: list[dict], rules: LangRules, layout: Layout) -> list:
     cues = []
     for seg in segments:
         seg_words = [w for ln in seg for w in ln]
-        lines = [apply_replacements(" ".join(w['word'] for w in ln), rules.repl_phrase) for ln in seg]
+        lines = [" ".join(w['word'] for w in ln) for ln in seg]
         cues.append((seg_words[0]['start'], seg_words[-1]['end'], lines))
     return cues
 
@@ -681,20 +778,61 @@ def fast_cues(cues: list, max_cps: float = READING_CPS) -> list[tuple[float, flo
 def build_cues(result: dict, mode: str, rules: LangRules, layout: Layout) -> tuple[list, str]:
     """Returns (cues, actual_mode) – without word timestamps it falls back to raw.
     The times are the spoken ones; display_cues then applies the pause rule."""
-    if mode == "raw":
-        return cues_raw(result, rules, layout.pause), "raw"
-    words = collect_words(result)
+    words = [] if mode == "raw" else collect_words(result)
     if not words:
-        return cues_raw(result, rules, layout.pause), "raw"
+        return [c for c in cues_raw(result, rules, layout.pause) if norm(c[2][0], rules.lang)], "raw"
     if mode == "word":
-        return cues_word(words, rules), "word"
+        return cues_word(words, rules, layout.pause), "word"
     return cues_sentence(words, rules, layout), "sentence"
 
 
-def write_srt(path, cues, encoding="utf-8"):
-    text = "".join(f"{n}\n{fmt_time(start)} --> {fmt_time(end)}\n" + "\n".join(lines) + "\n\n"
+def srt_text(cues) -> str:
+    return "".join(f"{n}\n{fmt_time(start)} --> {fmt_time(end)}\n" + "\n".join(lines) + "\n\n"
                    for n, (start, end, lines) in enumerate(cues, start=1))
-    Path(path).write_text(text, encoding=encoding)
+
+
+def write_srt(path, cues, encoding="utf-8"):
+    write_whole(path, srt_text(cues).replace("\n", os.linesep).encode(encoding))
+
+
+def remove_quietly(path: Path):
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def write_whole(path, data: bytes):
+    tmp = Path(path).with_name(Path(path).name + ".tmp")
+    try:
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
+    except OSError as e:      # Windows: the file is open in a program that still allows writing, or .tmp is too long
+        if e.errno == errno.ENOSPC:
+            raise
+        Path(path).write_bytes(data)
+    finally:
+        remove_quietly(tmp)
+
+
+MAX_PATH = 259            # characters of a path in Windows without long path support
+
+
+def keep_changed(path: Path, known, encoding="utf-8") -> Path | None:
+    if not path.is_file():
+        return None
+    known = {"", *(t.strip() for t in known)}
+    for enc in ("utf-8-sig", encoding):       # UTF-8 also without being set: see core.encoding_failed
+        try:
+            if path.read_text(encoding=enc).strip() in known:
+                return None
+        except UnicodeError:
+            pass
+    stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(path.stat().st_mtime))
+    bak = path.with_name(f"{path.name}.{stamp}.bak")
+    if (excess := len(str(bak)) - MAX_PATH) > 0:
+        bak = path.with_name(f"{path.name[:-excess]}.{stamp}.bak")
+    return Path(shutil.copy2(path, bak))
 
 
 # ─── Gap check ────────────────────────────────────────────────────────────────
@@ -703,6 +841,7 @@ def write_srt(path, cues, encoding="utf-8"):
 
 GAP_FRAME     = 0.05     # analysis window in seconds (800 samples, 20 Hz per FFT bin)
 GAP_TONAL     = 0.35     # spectral flatness below this = fundamental/overtones (voice, music)
+GAP_SWING     = 8.0      # dB between the 10 % and 90 % level of a passage; hum and hiss are steadier than speech
 GAP_TONAL_MIN = 0.30     # share of "tonal" windows from which a loud passage counts as voice-like
 
 
@@ -757,7 +896,7 @@ def find_gaps(audio: np.ndarray, result: dict, min_len: float = 1.0, margin_db: 
             continue
         lf = loud[a:b]
         tonal = ((flat[a:b] < GAP_TONAL) & lf).sum() / max(lf.sum(), 1)
-        if tonal >= GAP_TONAL_MIN:
+        if tonal >= GAP_TONAL_MIN and np.ptp(np.percentile(db[a:b], (10, 90))) >= GAP_SWING:
             gaps.append((a * GAP_FRAME, b * GAP_FRAME, float(np.median(db[a:b][lf])) - speech_ref))
     return gaps
 
@@ -866,7 +1005,8 @@ def load_lyrics(path) -> list[str]:
         lines = Path(path).read_text(encoding="utf-8-sig").splitlines()
     except UnicodeDecodeError:
         raise ToolError(T("core.lyrics_not_utf8")) from None
-    return [l.strip() for l in lines if l.strip()]
+    # Section marks as in "[Chorus]" are not sung.
+    return [l.strip() for l in lines if l.strip() and not re.fullmatch(r"(\[[^\]]*\]\s*)+", l.strip())]
 
 
 def clean_lyric_word(word: str, uroman) -> str:
@@ -876,7 +1016,10 @@ def clean_lyric_word(word: str, uroman) -> str:
     return re.sub(r"[^a-z']", "", word).strip()
 
 
+LETTER_GAP = 8         # seconds between two letters of a word; measured inside a held note: 7.5
 MMS_HOP = 320          # samples per emission frame of MMS_FA (wav2vec2: stride 320, receptive field 400)
+SAME_TAKE = 0.1        # seconds between two clips of a song that still count as the same place
+LYRICS_WHOLE = 1200    # seconds: on the graphics card a longer one runs in passes, Windows resets a driver after 2 s
 LYRICS_CHUNK = 30      # seconds per pass when the whole recording does not fit into graphics memory
 LYRICS_CONTEXT = 2     # seconds on each side that a pass hears but whose frames it drops
 
@@ -890,6 +1033,18 @@ def emission_chunks(n_samples: int) -> list[tuple[int, int, int, int | None]]:
         first = (start - lo) // MMS_HOP
         out.append((lo, hi, first, None if start + step >= n_samples else first + step // MMS_HOP))
     return out
+
+
+def in_sections(extract, check):
+    """The convolutions of MMS_FA hear 400 samples: in sections they give the same frames with a sixth of the memory."""
+    def forward(wave, length):
+        import torch
+        parts = []
+        for lo, hi, first, end in emission_chunks(wave.shape[1]):
+            check()
+            parts.append(extract(wave[:, lo:hi], None)[0][:, first:end])
+        return torch.cat(parts, dim=1), length
+    return forward
 
 
 def lyric_tokens(lines: list[str], uroman) -> list[tuple[str, str, int]]:
@@ -907,6 +1062,11 @@ def lyric_tokens(lines: list[str], uroman) -> list[tuple[str, str, int]]:
             else:
                 pending += word + " "
     return out
+
+
+def word_end(spans, sec: float) -> int:
+    """End frame of a word: the aligner can place its last letters far away in the music after the last line."""
+    return next((a.end for a, b in zip(spans, spans[1:]) if (b.start - a.end) * sec > LETTER_GAP), spans[-1].end)
 
 
 @dataclass(frozen=True)
@@ -934,18 +1094,16 @@ def clip_words(words: list, clip: LyricClip, length: float) -> list:
 
 def lyric_cues(words: list, by_word: bool, duration: float, hold: float, gap: float) -> list:
     """Words (start, end, text, line key) → one cue per song line, or per word until the next word of its line."""
-    groups: list[list] = []
+    groups: dict = {}
     for w in sorted(words, key=lambda w: w[0]):
-        if groups and groups[-1][-1][3] == w[3]:
-            groups[-1].append(w)
-        else:
-            groups.append([w])
+        groups.setdefault(w[3], []).append(w)
     cues = []
-    for g in groups:
+    for g in groups.values():
         if by_word:
             cues += [[w[0], g[i + 1][0] if i + 1 < len(g) else w[1], w[2]] for i, w in enumerate(g)]
         else:
             cues.append([g[0][0], max(w[1] for w in g), " ".join(w[2] for w in g)])
+    cues.sort(key=lambda c: c[0])
     extend_line_ends(cues, duration, hold, gap)
     return [(s, e, [t]) for s, e, t in cues]
 
@@ -1061,6 +1219,7 @@ class Engine:
         self.log       = log
         self.progress  = progress or (lambda stage, pct: None)
         self.cancel    = threading.Event()
+        self.gone      = lambda: False        # the job of the running file was cancelled in DaVinci Resolve
         self._whisper  = None
         self._wname    = None
         self._wcompute = None
@@ -1069,6 +1228,7 @@ class Engine:
         self._mms      = None
         self._uroman   = None
         self._device   = None
+        self._written: dict = {}              # (source, SRT) → text of the last run
 
     # ── Management ─────────────────────────────────────────────────────────────
 
@@ -1107,7 +1267,7 @@ class Engine:
         return self._device
 
     def _check_cancel(self):
-        if self.cancel.is_set():
+        if self.cancel.is_set() or self.gone():
             raise Cancelled()
 
     def _oom_retry(self, fn, keep, fallback=None):
@@ -1117,8 +1277,10 @@ class Engine:
             try:
                 return step()
             except Exception as e:
-                if i == len(steps) - 1 or "out of memory" not in str(e).lower():
+                if "out of memory" not in str(e).lower():
                     raise
+                if i == len(steps) - 1:
+                    raise ToolError(T("core.oom_failed")) from e
             # after the except block: its traceback no longer holds the tensors of the failed attempt
             if i == 0:
                 self.log(i18n.line("warn", "core.oom"))
@@ -1155,6 +1317,9 @@ class Engine:
         if hint:
             self.log(i18n.tag("warn") + hint)
         self.log(i18n.line("model", "core.model_load", name=name, compute=compute, beam=cfg.beam_size))
+        download = not model_on_disk(name)
+        if download:
+            self.log(i18n.line("model", "core.model_download", name=name))
         t = time.perf_counter()
         try:
             self._whisper = whisperx.load_model(
@@ -1164,8 +1329,12 @@ class Engine:
                 vad_options={"chunk_size": cfg.chunk_size, "vad_onset": cfg.vad_onset, "vad_offset": cfg.vad_offset},
             )
         except Exception as e:
+            if "out of memory" in str(e).lower():              # for _oom_retry
+                raise
             if "/" in name and not Path(name).exists():        # Hugging Face repo
                 raise ToolError(T("core.model_hf_failed", name=name, err=f"{e.__class__.__name__}: {e}")) from e
+            if download and not model_on_disk(name):
+                raise ToolError(T("core.model_download_failed", name=name, err=e.__class__.__name__)) from e
             raise
         self._wname, self._wcompute = name, wanted
         self.log(i18n.line("model", "core.model_ready", time=i18n.secs(time.perf_counter() - t)))
@@ -1177,7 +1346,10 @@ class Engine:
             self.log(i18n.line("align", "core.align_load", lang=lang))
             try:
                 self._align[lang] = whisperx.load_align_model(language_code=lang, device=self.device)
-            except ValueError as e:
+            except (ValueError, OSError) as e:          # OSError: download of the torchaudio models (de, en)
+                from whisperx.alignment import DEFAULT_ALIGN_MODELS_HF
+                if isinstance(e, OSError) or lang in DEFAULT_ALIGN_MODELS_HF:
+                    raise ToolError(T("core.model_download_failed", name=f"Align {lang}", err=e.__class__.__name__)) from e
                 self.log(i18n.tag("warn") + str(e))
                 self._align[lang] = None
         return self._align[lang]
@@ -1187,8 +1359,14 @@ class Engine:
             import torchaudio
             bundle = torchaudio.pipelines.MMS_FA
             self.log(i18n.line("model", "core.mms_load"))
-            self._mms = (bundle.get_model(with_star=False).to(self.device),
-                         bundle.get_tokenizer(), bundle.get_aligner())
+            try:
+                model = bundle.get_model(with_star=False)
+            except OSError as e:
+                raise ToolError(T("core.model_download_failed", name="MMS_FA", err=e.__class__.__name__)) from e
+            model = model.to(self.device)
+            convs = model.model.feature_extractor
+            convs.forward = in_sections(convs.forward, self._check_cancel)
+            self._mms = (model, bundle.get_tokenizer(), bundle.get_aligner())
         return self._mms
 
     def uroman(self):
@@ -1199,15 +1377,14 @@ class Engine:
 
     # ── Steps ──────────────────────────────────────────────────────────────────
 
-    def transcribe(self, audio: np.ndarray, opts: JobOptions) -> tuple[dict, LangRules]:
+    def transcribe(self, audio: np.ndarray, opts: JobOptions, batch: int = 0) -> tuple[dict, LangRules]:
         import whisperx
         cfg = self.cfg
 
         # determine the language per file – otherwise WhisperX would use the language
         # of the first file for all following ones
         if opts.language == "auto":
-            detector = self._whisper if self._whisper is not None else self.whisper(cfg.model)
-            lang = detector.detect_language(audio)
+            lang = self.whisper(cfg.model).detect_language(audio)     # an own model may know only its language
             self.log(i18n.line("lang", "core.lang_detected", lang=lang,
                                name=T(f"speechlang.{lang}") if lang in LANGS else T("core.no_rules")))
         else:
@@ -1222,21 +1399,23 @@ class Engine:
 
         self.log(i18n.line("asr", "core.asr_running"))
         t = time.perf_counter()
-        result = model.transcribe(audio, batch_size=cfg.batch_size, language=lang, chunk_size=cfg.chunk_size,
+        result = model.transcribe(audio, batch_size=batch or cfg.batch_size, language=lang, chunk_size=cfg.chunk_size,
                                   verbose=opts.live_lines,
                                   progress_callback=self._step("asr"))
         self.log(i18n.tag("asr") + Tn("core.asr_done", len(result.get("segments", [])),
                                        time=i18n.secs(time.perf_counter() - t)))
         self._check_cancel()
+        del model                                  # otherwise unload() below does not free its memory
 
-        am = self.align_model(lang)
+        am = self._oom_retry(lambda: self.align_model(lang), keep=())
         if am is None:     # without word timestamps → build_cues falls back to raw
-            return {"segments": result.get("segments", []), "language": lang}, rules
+            return {"segments": result.get("segments", []), "language": lang, "model": name}, rules
         self.log(i18n.line("align", "core.align_words"))
-        aligned = whisperx.align(result["segments"], am[0], am[1], audio, self.device,
-                                 return_char_alignments=False,
-                                 progress_callback=self._step("align"))
-        aligned["language"] = lang
+        aligned = self._oom_retry(lambda: whisperx.align(result["segments"], am[0], am[1], audio, self.device,
+                                                         return_char_alignments=True,
+                                                         progress_callback=self._step("align")), keep=("align",))
+        aligned.update(language=lang, model=name)
+        trim_word_ends(aligned)
         return aligned, rules
 
     def align_lyrics(self, audio: np.ndarray, lines: list[str],
@@ -1250,7 +1429,7 @@ class Engine:
         model, tokenizer, aligner = self.mms()
         with torch.inference_mode():
             if chunked:
-                self.log(i18n.line("align", "core.emissions_chunked", secs=LYRICS_CHUNK))
+                self.log(i18n.line("warn", "core.emissions_chunked", secs=LYRICS_CHUNK))
                 parts = []
                 for lo, hi, first, end in emission_chunks(audio.shape[0]):
                     self._check_cancel()
@@ -1263,9 +1442,8 @@ class Engine:
         num_frames = emission.shape[1]
         sec = audio.shape[0] / SAMPLE_RATE / num_frames
 
-        self.log(i18n.tag("align") + "CTC Forced Alignment …")
         token_spans = aligner(emission[0], tokenizer([e[0] for e in entries]))
-        words = [(spans[0].start * sec, spans[-1].end * sec, text, li)
+        words = [(spans[0].start * sec, word_end(spans, sec) * sec, text, li)
                  for (_, text, li), spans in zip(entries, token_spans)]
         found = {w[3] for w in words}
         return words, [i + 1 for i in range(len(lines)) if i not in found]
@@ -1277,16 +1455,18 @@ class Engine:
         audio = load_audio(media, self.cfg.ffmpeg)
         self.log(i18n.tag("audio") + i18n.secs(audio.shape[0] / SAMPLE_RATE))
         self._check_cancel()
-        words, missing = self._oom_retry(lambda: self.align_lyrics(audio, lines), keep=("mms",),
-                                         fallback=lambda: self.align_lyrics(audio, lines, chunked=True))
+        passes = lambda: self.align_lyrics(audio, lines, chunked=True)
+        too_long = self.device == "cuda" and audio.shape[0] > LYRICS_WHOLE * SAMPLE_RATE
+        words, missing = self._oom_retry(passes, keep=("mms",)) if too_long else self._oom_retry(
+            lambda: self.align_lyrics(audio, lines), keep=("mms",), fallback=passes)
         for n in missing:
             self.log(i18n.line("warn", "core.line_not_aligned", n=n, text=repr(lines[n - 1])))
         return words, audio.shape[0] / SAMPLE_RATE
 
     def timeline_lyrics(self, opts: JobOptions) -> list:
         """Lyrics of the audio clips in a DaVinci Resolve range: each song aligned once, then placed per clip."""
-        songs, words = {}, []
-        for k, clip in enumerate(opts.lyric_clips):
+        songs, takes, words = {}, [], {}
+        for clip in opts.lyric_clips:
             lyrics_file = lyrics_for(clip.path, self.cfg)
             if lyrics_file is None:
                 continue
@@ -1297,14 +1477,23 @@ class Engine:
             if abs(clip.speed - 1) > 1e-6:
                 self.log(i18n.line("warn", "core.lyrics_clip_speed", name=clip.path.name,
                                    pct=f"{round(clip.speed * 100, 1):g}"))
-            words += [(s, e, text, (k, li)) for s, e, text, li in clip_words(songs[key], clip, opts.lyric_length)]
+            # Clips that play a song at the same place (on two tracks, cut into parts) are one take.
+            zero = clip.start - clip.src_start / clip.speed
+            take = next((t for t in takes if t[0] == key and abs(t[1] - zero) < SAME_TAKE
+                         and abs(t[2] - clip.speed) < 0.001), None)
+            if take is None:
+                takes.append(take := (key, zero, clip.speed))
+            for i, word in enumerate(songs[key]):
+                for s, e, text, li in clip_words([word], clip, opts.lyric_length):
+                    old = words.get((take, i), (s, e))        # a clip may end in the middle of a held word
+                    words[take, i] = (min(s, old[0]), max(e, old[1]), text, (take, li))
         if not songs:
             names = sorted({c.path.name for c in opts.lyric_clips})
             raise ToolError(T("core.lyrics_no_clip", n=len(opts.lyric_clips), suffix=self.cfg.lyrics_input,
                               names=", ".join(names[:5]) + (" …" if len(names) > 5 else "") or "-"))
         if not words:
             self.log(i18n.line("warn", "core.lyrics_none_in_range"))
-        return lyric_cues(words, opts.mode == "word", opts.lyric_length, opts.line_hold, self.cfg.line_gap)
+        return lyric_cues(list(words.values()), opts.mode == "word", opts.lyric_length, opts.line_hold, self.cfg.line_gap)
 
     # ── One file ───────────────────────────────────────────────────────────────
 
@@ -1337,34 +1526,68 @@ class Engine:
             audio = load_audio(src, cfg.ffmpeg, cfg.filter_string if opts.use_filter else None)
             self.log(i18n.tag("audio") + i18n.secs(audio.shape[0] / SAMPLE_RATE))
             self._check_cancel()
-            result, rules = self._oom_retry(lambda: self.transcribe(audio, opts), keep=("whisper", "align"))
+            result, rules = self._oom_retry(lambda: self.transcribe(audio, opts), keep=("whisper",),
+                                            fallback=lambda: self.transcribe(audio, opts, max(cfg.batch_size // 2, 1)))
             lang = rules.lang
-            result["model"] = self._wname
             if "{" in cfg.speech_suffix:          # e.g. ".{model}.srt" – one SRT per model
-                out = src.with_name(src.stem + fill_suffix(cfg.speech_suffix, self._wname, lang))
-            if opts.keep_json:
-                json_out = src.with_name(src.stem + ".json")
-                json_out.write_text(json.dumps(result, ensure_ascii=False, default=_json_default), encoding="utf-8")
-                self.log(i18n.line("json", "core.json_saved", name=json_out.name))
+                out = src.with_name(src.stem + fill_suffix(cfg.speech_suffix, result["model"], lang))
             cues, mode = build_cues(result, opts.mode, rules, cfg.layout(opts.cue_chars, opts.max_lines))
             duration = audio.shape[0] / SAMPLE_RATE
             if mode != opts.mode:
                 self.log(i18n.line("warn", "core.no_word_times", mode=T(f"mode.{mode}")))
-            if cfg.gap_check:
-                info["gap_list"] = self._report_gaps(audio, result, src)    # also for DaVinci Resolve
-                info["gaps"] = len(info["gap_list"])
+
+        cues = display_cues(cues, mode, cfg, duration, opts.smooth)    # pause rule – lyrics keep their own
+        if not cues:
+            if kind == "speech" and cfg.gap_check:
+                self._report_gaps(audio, result, src)
+            raise ToolError(T("core.no_text"))
+        self._check_cancel()
+        text = srt_text(cues)
+
+        def save(path, enc):
+            text.encode(enc)                  # an encoding error has to come before the backup
+            kept = keep_changed(path, (text, self._written.get((src, path), "")), enc)
+            if kept:
+                self.log(i18n.line("info", "core.srt_kept", name=path.name, kept=kept.name))
+            write_srt(path, cues, enc)
+
+        out = self._write(out, save, spare=True)
+        self._written[src, out] = text
+        if kind == "speech" and opts.keep_json:
+            data = json.dumps(result, ensure_ascii=False, default=_json_default).encode("utf-8")
+            if json_out := self._write(src.with_name(src.stem + ".json"), lambda path, _: write_whole(path, data), spare=True):
+                self.log(i18n.line("json", "core.json_saved", name=json_out.name))
+        if kind == "speech" and cfg.gap_check:
+            info["gap_list"] = self._report_gaps(audio, result, src)    # also for DaVinci Resolve
+            info["gaps"] = len(info["gap_list"])
 
         if kind != "lyrics" and cfg.score_threshold > 0:    # speech and JSON: the words have scores
             info["score_list"] = self._report_score(result, src)            # also for DaVinci Resolve
             info["unsure"] = len(info["score_list"])
 
-        cues = display_cues(cues, mode, cfg, duration, opts.smooth)    # pause rule – lyrics keep their own
         if mode == "sentence":
             info["fast"] = self._report_fast(cues)
-        write_srt(out, cues, cfg.encoding)
         self.log(i18n.tag("done") + Tn("core.written", len(cues), name=out.name))
         info.update(language=lang, mode=mode, cues=len(cues), output=out)
         return info
+
+    def _write(self, path: Path, write, spare: bool = False) -> Path | None:
+        """write(path, encoding); spare: into the Workbench folder if the folder of the file refuses it."""
+        try:
+            try:
+                write(path, self.cfg.encoding)
+            except UnicodeEncodeError:
+                self.log(i18n.line("warn", "core.encoding_failed", encoding=self.cfg.encoding, name=path.name))
+                write(path, "utf-8")
+            return path
+        except OSError as e:
+            other = Path(__file__).resolve().parent / path.name
+            if not spare:
+                self.log(i18n.line("warn", "core.write_failed", path=path, err=e.strerror or e))
+                return None
+            write(other, "utf-8")
+            self.log(i18n.line("warn", "core.write_elsewhere", path=path, err=e.strerror or e, other=other))
+            return other
 
     def _report_fast(self, cues) -> int:
         """Warn about subtitles that are too fast to read (fixed limit, no setting)."""
@@ -1387,7 +1610,7 @@ class Engine:
         gap_file = src.with_name(src.stem + T("core.gap_suffix"))
         if not gaps:
             self.log(i18n.tag("gap") + "✓ " + T("core.gap_none"))
-            gap_file.unlink(missing_ok=True)          # remove the list of an earlier run
+            remove_quietly(gap_file)          # remove the list of an earlier run
             return []
         total = sum(e - s for s, e, _ in gaps)
         tag = i18n.tag("gap")
@@ -1397,8 +1620,7 @@ class Engine:
                      + T("core.gap_item", len=i18n.secs(e - s), db=f"{rel:+.0f}") + ")")
         if len(gaps) > 15:
             self.log(f"{tag}  … " + T("core.gap_more", n=len(gaps) - 15))
-        if cfg.gap_srt:
-            write_gap_srt(gap_file, gaps, cfg.encoding)
+        if cfg.gap_srt and self._write(gap_file, lambda path, enc: write_gap_srt(path, gaps, enc)):
             self.log(tag + T("core.gap_file", name=gap_file.name))
         self.log(tag + T("core.gap_tip"))
         return gaps
@@ -1417,14 +1639,13 @@ class Engine:
                  + Tn("core.score_found", len(unsure), median=i18n.num(stats[0], 2), low=i18n.num(stats[1], 2),
                       threshold=i18n.num(cfg.score_threshold, 2)))
         if not unsure:
-            score_file.unlink(missing_ok=True)        # remove the list of an earlier run
+            remove_quietly(score_file)
             return []
         for s, e, words in unsure[:15]:
             self.log(f"{tag}  {fmt_pos(s)} – {fmt_pos(e)}   ({unsure_words(words)})")
         if len(unsure) > 15:
             self.log(f"{tag}  … " + T("core.gap_more", n=len(unsure) - 15))
-        if cfg.score_srt:
-            write_score_srt(score_file, unsure, cfg.encoding)
+        if cfg.score_srt and self._write(score_file, lambda path, enc: write_score_srt(path, unsure, enc)):
             self.log(tag + T("core.gap_file", name=score_file.name))
         self.log(tag + T("core.score_tip"))
         return unsure
@@ -1470,6 +1691,17 @@ def _standard_models() -> set:
         return STANDARD_MODELS | set(available_models())
     except Exception:
         return STANDARD_MODELS
+
+
+def model_on_disk(name: str) -> bool:
+    """False only for a standard or Hugging Face model that load_model will download first."""
+    if Path(name).is_dir() or not ("/" in name or name in _standard_models()):
+        return True
+    from faster_whisper.utils import download_model
+    try:
+        return (Path(download_model(name, local_files_only=True)) / "model.bin").exists()
+    except Exception:
+        return False
 
 
 def check_model(name: str) -> tuple[str | None, str | None]:
@@ -1593,6 +1825,15 @@ def quiet_library_logs():
         logging.getLogger(name).setLevel(logging.WARNING)
 
 
+def preload():
+    try:
+        import whisperx
+        import whisperx.asr
+    except Exception:                         # the run itself reports it
+        return
+    quiet_library_logs()
+
+
 # ─── Writing the INI (comments are kept) ──────────────────────────────────────
 
 _HEADER_RE    = re.compile(r'^\s*\[([^\]]+)\]\s*$')
@@ -1601,12 +1842,7 @@ WRAP_SECTIONS = {"prompt", "filler", "dangling", "abbreviations"}     # wrap lon
 
 def read_section_raw(path, section: str) -> list[tuple[str, str]]:
     """Entries of a section with the original case of the keys."""
-    cp = configparser.ConfigParser(delimiters=('=',), interpolation=None, strict=False)
-    cp.optionxform = str
-    try:
-        cp.read(path, encoding='utf-8-sig')
-    except configparser.Error:
-        return []
+    cp = i18n.read_ini(path, str)[0]
     return [(k, v.strip()) for k, v in cp[section].items()] if cp.has_section(section) else []
 
 
@@ -1661,7 +1897,7 @@ def save_ini(path, values: dict | None = None, sections: dict | None = None):
     values: {(section, key): value} for single values, sections: {section: [(key, value), …]} refills one.
     """
     path = Path(path)
-    raw = path.read_bytes().decode("utf-8-sig") if path.exists() else ""
+    raw = i18n.decode_ini(path.read_bytes())[0] if path.exists() else ""
     newline = "\r\n" if "\r\n" in raw or not raw else "\n"
     lines = raw.splitlines()
 

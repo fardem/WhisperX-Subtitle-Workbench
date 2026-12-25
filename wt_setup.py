@@ -6,6 +6,7 @@ Standard library only: it runs with the system Python, never from venv\\, so tha
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -50,11 +51,13 @@ TORCH_INDEX   = "https://download.pytorch.org/whl/{build}"
 PIP_REPORT    = (22, 2)                        # pip install --dry-run --report
 PIP_RAW       = (25, 0)                        # --progress-bar raw
 DISK_GB       = 15                             # venv, pip cache and Whisper model; an estimate, not measured
+DISK_GB_OK    = 2                              # single packages into an existing venv; an estimate, not measured
 LONG_PATH     = 110                            # + the longest file in the venv (142 characters) stays below 260
 DND_PKG       = "tkinterdnd2"
 IPC_ADDR      = ("127.0.0.1", 47653)           # the same as IPC_ADDR in whisper_tool.py
 GITHUB_REPO   = "fardem/WhisperX-Subtitle-Workbench"
 RELEASE_API   = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+RAW_FILE      = "https://raw.githubusercontent.com/" + GITHUB_REPO + "/refs/tags/{version}/{name}"
 RELEASE_ASSET = "WhisperX-Subtitle-Workbench.zip"
 PROJECT_URL   = f"https://github.com/{GITHUB_REPO}"
 PYTHON_URL    = "https://www.python.org/downloads/windows/"
@@ -752,12 +755,10 @@ def ffmpeg_ok(version: str, major: int | None) -> bool:
 
 
 def ini_value(folder, section: str, key: str, default: str = "") -> str:
-    import configparser
-    cp = configparser.ConfigParser(delimiters=("=",), interpolation=None, strict=False)
+    import wt_i18n
     try:
-        cp.read(Path(folder) / INI, encoding="utf-8-sig")
-        return cp.get(section, key, fallback=default).strip() or default
-    except (configparser.Error, OSError, UnicodeDecodeError):
+        return wt_i18n.read_ini(Path(folder) / INI)[0].get(section, key, fallback=default).strip() or default
+    except OSError:
         return default
 
 
@@ -830,24 +831,34 @@ def dnd_command(py, pins: dict) -> list[str]:
     return pip(py, "install", "--no-deps", f"{DND_PKG}=={pins[DND_PKG]}")
 
 
-def _output(cmd, timeout=60, env=None) -> str | None:
+def _output(cmd, timeout=60, env=None, started=None) -> str | None:
+    """Standard output, None on failure; started(process) lets the caller end it."""
     try:
-        r = subprocess.run(cmd, capture_output=True, timeout=timeout, env=env, creationflags=NO_WINDOW,
-                           stdin=subprocess.DEVNULL)
-    except (OSError, subprocess.SubprocessError, ValueError):
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+                                env=env, creationflags=NO_WINDOW)
+    except (OSError, ValueError):
         return None
-    return r.stdout.decode("utf-8", "replace")
+    if started:
+        started(proc)
+    try:
+        return proc.communicate(timeout=timeout)[0].decode("utf-8", "replace")
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.communicate()
+        return None
 
 
 PROGRESS = re.compile(r"^Progress (\d+) of (\d+)")
 DOWNLOADING = re.compile(r"^\s*Downloading (\S+)")
 
 
-def run(cmd, log, progress=None, env=None, cwd=None, timeout=None) -> int:
+def run(cmd, log, progress=None, env=None, cwd=None, timeout=None, started=None) -> int:
     """Run a command; each line goes to log(line), "Progress x of y" lines of pip to progress(name, x, y)."""
     log("$ " + " ".join(f'"{c}"' if " " in str(c) else str(c) for c in cmd))
     proc = subprocess.Popen([str(c) for c in cmd], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             stdin=subprocess.DEVNULL, env=env or clean_env(), cwd=cwd, creationflags=NO_WINDOW)
+    if started:
+        started(proc)
     name, start = "", time.monotonic()
     for raw in iter(proc.stdout.readline, b""):
         line = raw.decode("utf-8", "replace").rstrip()
@@ -888,6 +899,15 @@ def latest_release(timeout: float = 10) -> dict | None:
         return parse_release(json.loads(_get(RELEASE_API, timeout)))
     except Exception:
         return None
+
+
+def release_requirements(version: str, folder) -> bool:
+    try:
+        for name in ("requirements.txt", "constraints.txt"):
+            (Path(folder) / name).write_bytes(_get(RAW_FILE.format(version=version, name=name)))
+        return True
+    except (OSError, http.client.HTTPException):
+        return False
 
 
 def cached_latest(folder, max_age: float = 86400, fetch=latest_release, now: float | None = None) -> dict | None:
@@ -940,26 +960,26 @@ def extract_release(zip_path: Path, dest: Path) -> Path:
 
 # ─── Program files ─────────────────────────────────────────────────────────
 
-def copy_program(src, dst, log=print) -> dict:
+def copy_program(src, dst, log=print, previous: str = "") -> dict:
     """
     Copy the program files of src (its manifest) to dst. Files that dst has and src replaces go to
-    update-backup/<old version>/ first; program files of the old version that the new one has no more are removed.
+    update-backup/<old version>/ first; previous: version before a failed update, its backup is only completed.
     """
     src, dst = Path(src), Path(dst)
     new = read_manifest(src)
     if not new:
         raise SetupError("manifest_missing", str(src / MANIFEST))
     old = read_manifest(dst)
-    old_version = read_version(dst)
+    old_version = previous or read_version(dst)
     backup = dst / BACKUP_DIR / (old_version or "old")
-    if old and backup.exists():
+    if old and backup.exists() and not previous:
         remove_tree(backup)
     copied, removed = [], []
     for rel in new:
         s, d = src / rel, dst / rel
         if not s.is_file():
             continue
-        if old and d.is_file():
+        if old and d.is_file() and not (backup / rel).exists():
             (backup / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(d, backup / rel)
         d.parent.mkdir(parents=True, exist_ok=True)
@@ -1242,16 +1262,17 @@ _SHORTCUT_PS = (
     "$ErrorActionPreference = 'Stop'; $d = [Environment]::GetFolderPath($env:WT_PLACE); "
     "$p = Join-Path $d ($env:WT_NAME + '.lnk'); $s = (New-Object -ComObject WScript.Shell).CreateShortcut($p); "
     "$s.TargetPath = $env:WT_TARGET; $s.WorkingDirectory = $env:WT_DIR; $s.Description = $env:WT_DESC; "
-    "if ($env:WT_ICON) { $s.IconLocation = $env:WT_ICON }; $s.WindowStyle = [int]$env:WT_STYLE; $s.Save(); "
+    "if ($env:WT_ICON) { $s.IconLocation = $env:WT_ICON }; "
+    "if ($env:WT_ARGS) { $s.Arguments = $env:WT_ARGS }; $s.WindowStyle = 1; $s.Save(); "
     "Write-Output $p")
 
 
-def create_shortcut(place: str, name: str, target, folder, description: str, icon="", minimized=False) -> str:
+def create_shortcut(place: str, name: str, target, folder, description: str, icon="", args="") -> str:
     """place: Desktop or Programs (start menu). The values go through the environment: no quoting of paths."""
     if not WINDOWS:
         return ""
     env = dict(os.environ, WT_PLACE=place, WT_NAME=name, WT_TARGET=str(target), WT_DIR=str(folder),
-               WT_DESC=description, WT_ICON=str(icon), WT_STYLE="7" if minimized else "1")
+               WT_DESC=description, WT_ICON=str(icon), WT_ARGS=args)
     out = _output(["powershell", "-NoProfile", "-NonInteractive", "-Command", _SHORTCUT_PS], timeout=60, env=env)
     path = (out or "").strip().splitlines()[-1] if out and out.strip() else ""
     return path if path and Path(path).is_file() else ""
@@ -1305,12 +1326,13 @@ try:
         out["gpu"] = torch.cuda.get_device_name(0)
 except Exception as e:
     out["torch_error"] = f"{type(e).__name__}: {e}"
-for mod in ("torchaudio", "ctranslate2", "faster_whisper", "whisperx"):
+for mod in ("torchaudio", "ctranslate2", "faster_whisper", "whisperx.asr", "whisperx.alignment"):
+    name = mod.split(".")[0]
     try:
         __import__(mod)
-        out[mod] = True
+        out.setdefault(name, True)
     except Exception as e:
-        out[mod] = f"{type(e).__name__}: {e}"
+        out[name] = f"{type(e).__name__}: {e}"
 try:
     import ctranslate2
     out["ct2_cuda"] = ctranslate2.get_cuda_device_count()

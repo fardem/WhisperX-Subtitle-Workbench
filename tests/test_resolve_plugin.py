@@ -326,6 +326,7 @@ def test_end_frame_changed_asks_first(tmp_path):
         seen["hidden"] = h.mock["items"].Yes.Hidden
         assert h.tracks() == []                     # nothing imported before the answer
         h.click("Yes")
+        h.tick()
 
     h.run(steps, timelines=[timeline()])
     assert not seen["hidden"] and "→" in seen["question"]
@@ -581,7 +582,7 @@ def test_import_waits_while_the_timeline_plays(tmp_path):
         h.tick()
 
     h.run(steps, timelines=[timeline()])
-    assert seen["status"] == h.T("playing") and seen["tracks"] == []
+    assert seen["status"] == h.T("done_playing") and seen["tracks"] == []
     assert h.tracks()[0]["name"] == "WhisperX DE"
 
 
@@ -1086,3 +1087,263 @@ def test_layout_filter_and_flickerfree_are_greyed_out_for_lyrics(tmp_path):
 
     h.run(steps, timelines=[timeline()])
     assert seen == [(False, False, False), (False, False, False), (True, True, True)]
+
+
+# ─── Close, cancel and checks before the import ───────────────────────────────
+
+def waiting(h, **progress):
+    h.click("Transcribe")
+    h.tick(2)
+    (job_dir,) = h.job_dirs()
+    if progress:
+        wr.write_progress(wr.find_job(job_dir / "audio.wav"), **progress)
+        h.tick()
+    return job_dir
+
+
+def test_answer_after_a_changed_end_checks_playback_and_timeline_again(tmp_path):
+    h = Harness(tmp_path)
+
+    def steps(h):
+        waiting(h)
+        h.mock.timeline.last = h.mock.timeline.last + 100
+        h.workbench_hands_over()
+        h.tick()
+        h.mock.timeline = h.mock.timelines[2]
+        h.mock.page, h.mock.playing = "color", True
+        h.click("Yes")
+        h.tick()
+        assert h.text("Status") == h.T("done_playing") and h.mock.page == "color"
+        h.mock.playing = False
+        h.tick()
+
+    other = timeline(name="Other", id="TL-2", tracks=[{"name": "Own", "enabled": True,
+                                                       "items": [{"start": 90000, "stop": 90100, "text": "x"}]}])
+    h.run(steps, timelines=[timeline(), other])
+    assert h.mock.timeline.id == "TL-1" and [t["name"] for t in h.tracks()] == ["WhisperX DE"]
+    assert len(h.mock.timelines[2].tracks[1]["items"]) == 1
+
+
+@pytest.mark.parametrize("page", ["edit", "color"])
+def test_import_srt_is_refused_during_playback(tmp_path, page):
+    h = Harness(tmp_path)
+    srt = tmp_path / "Talk_EN.srt"
+    srt.write_text("1\n00:00:02,000 --> 00:00:03,000\nHello\n\n", encoding="utf-8")
+
+    def steps(h):
+        h.mock.request_file, h.mock.page, h.mock.playing = str(srt), page, True
+        h.click("ImportSrt")
+        assert h.text("Status") == h.T("playing") and h.mock.page == page
+
+    h.run(steps, timelines=[timeline()])
+    assert h.tracks() == []
+
+
+def test_playback_started_during_the_language_question(tmp_path):
+    h = Harness(tmp_path)
+    srt = tmp_path / "Talk.srt"
+    srt.write_text("1\n00:00:02,000 --> 00:00:03,000\nHello\n\n", encoding="utf-8")
+
+    def steps(h):
+        h.mock.request_file = str(srt)
+        h.click("ImportSrt")
+        assert h.mock["items"].Cancel.Enabled is False      # "No" already reads "Cancel"
+        h.mock.playing = True
+        h.click("Yes")
+        assert h.text("Status") == h.T("playing") and h.mock["items"].ImportSrt.Enabled is True
+
+    h.run(steps, timelines=[timeline()])
+    assert h.tracks() == []
+
+
+def test_import_without_a_copy_warns_about_a_changed_file(tmp_path):
+    h = Harness(tmp_path)
+    srt = tmp_path / "Fußabdrücke_DE.srt"
+    srt.write_text("1\n00:00:02,000 --> 00:00:03,000\nHallo\n\n", encoding="utf-8")
+
+    def steps(h):
+        # like Resolve's Lua on Windows: io.open cannot open non-ASCII paths
+        h.lua.execute(r"""local o = io.open
+          io.open = function(p, m) if p:find("[\128-\255]") then return nil, "No such file" end return o(p, m) end""")
+        h.mock.request_file = str(srt)
+        h.click("ImportSrt")
+        assert h.text("Status").startswith(h.T("no_copy")) and len(h.tracks()) == 1
+
+    h.run(steps, timelines=[timeline()])
+
+
+def test_cancel_removes_the_progress_file_too(tmp_path):
+    h = Harness(tmp_path)
+
+    def steps(h):
+        waiting(h, state="running", stage="asr", pct=17)
+        h.click("Cancel")
+        assert h.job_dirs() == []
+
+    h.run(steps, timelines=[timeline()])
+
+
+def test_closing_while_a_job_waits_asks_first(tmp_path):
+    h = Harness(tmp_path)
+
+    def steps(h):
+        job_dir = waiting(h, state="done")
+        (job_dir / "audio.srt").write_text("corrected", encoding="utf-8")
+        h.mock.close_window()
+        assert h.text("Status") == h.T("ask_close") and not h.mock.exited
+        h.click("No")
+        h.tick()
+        assert h.T("wb_done") in h.text("Status") and (job_dir / "job.txt").is_file()
+        h.click("Close")
+        h.click("Yes")
+        assert h.mock.exited and wr.find_job(job_dir / "audio.wav") is None
+
+    h.run(steps, timelines=[timeline()])
+
+
+def test_second_close_during_the_question_closes(tmp_path):
+    h = Harness(tmp_path)
+
+    def steps(h):
+        waiting(h)
+        h.mock.close_window()
+        assert not h.mock.exited
+        h.mock.close_window()
+        assert h.mock.exited and h.job_dirs() == []
+
+    h.run(steps, timelines=[timeline()])
+
+
+def test_result_that_arrives_during_the_close_question_is_imported_after_no(tmp_path):
+    h = Harness(tmp_path)
+
+    def steps(h):
+        waiting(h)
+        h.click("Close")
+        h.workbench_hands_over()
+        h.tick(2)
+        assert h.tracks() == []
+        h.click("No")
+        h.tick()
+
+    h.run(steps, timelines=[timeline()])
+    assert [t["name"] for t in h.tracks()] == ["WhisperX DE"]
+
+
+def test_closed_workbench_is_shown_with_the_way_back(tmp_path):
+    h = Harness(tmp_path)
+
+    def steps(h):
+        job_dir = waiting(h, state="cancelled", reason="closed")
+        assert h.T("wb_closed", path=job_dir / "audio.wav") in h.text("Status")
+        wr.write_progress(wr.find_job(job_dir / "audio.wav"), "cancelled")
+        h.tick()
+        assert h.T("wb_cancelled") in h.text("Status")
+        h.click("Cancel")
+
+    h.run(steps, timelines=[timeline()])
+
+
+def test_progress_is_shown_after_a_failed_start(tmp_path):
+    h = Harness(tmp_path)
+
+    def steps(h):
+        h.lua.globals().os.execute = h.lua.eval("function() return 1 end")
+        job_dir = waiting(h)
+        h.tick()
+        assert h.T("launch_failed", path=job_dir / "audio.wav") in h.text("Status")
+        h.click("Close")
+        h.click("No")
+        h.tick()
+        assert h.T("launch_failed", path=job_dir / "audio.wav") in h.text("Status")
+        wr.write_progress(wr.find_job(job_dir / "audio.wav"), "running", stage="asr", pct=55)
+        h.tick()
+        assert h.T("wb_asr", pct=55) in h.text("Status")
+        h.click("Cancel")
+
+    h.run(steps, timelines=[timeline()])
+
+
+def test_another_project_keeps_the_job(tmp_path):
+    h = Harness(tmp_path)
+
+    def steps(h):
+        waiting(h)
+        h.workbench_hands_over(gaps=[(1.0, 2.0, 5.0)])
+        h.mock.project_id = "PR-2"
+        h.tick()
+        assert h.text("Status") == h.T("other_project", name="Test project") and len(h.job_dirs()) == 1
+        h.mock.project_id = "PR-1"
+        h.tick()
+
+    h.run(steps, timelines=[timeline()])
+    assert [t["name"] for t in h.tracks()] == ["WhisperX DE", "WhisperX Lücken"]
+
+
+def test_changing_a_field_stops_the_countdown(tmp_path):
+    h = Harness(tmp_path)
+    clock = [1000]
+
+    def steps(h):
+        h.lua.globals().os.time = lambda *a: clock[0]
+        waiting(h)
+        h.workbench_hands_over(close_window=10)
+        h.tick()
+        h.mock.choose("Mode", 2)
+        clock[0] += 30
+        h.tick()
+        assert h.T("closing", n=10) not in h.text("Status") and h.T("placed", n=2, track=1, name="WhisperX DE") == h.text("Status")
+
+    h.run(steps, timelines=[timeline()])
+    assert not h.mock.exited
+
+
+def test_window_on_a_monitor_left_of_or_above_the_main_one(tmp_path):
+    h = Harness(tmp_path)
+    h.lua.globals().WX_TEST = True
+    m = h.lua.execute(h.code)
+    for g in ("-1500,200,600,320", "300,-900,600,320"):
+        assert m.saved_geometry(h.lua.table_from({"geometry": g, "layout": "5"})) is not None
+
+
+def test_a_warning_stands_above_the_result(tmp_path):
+    h, seen = closing_round(tmp_path, shift=-90000)
+    text = seen["after_import"]
+    assert text.index(h.T("position_start_tc")) < text.index(h.T("placed", n=2, track=1, name="WhisperX DE"))
+def test_lyrics_job_renders_nothing(tmp_path):
+    h = Harness(tmp_path)
+    seen = {}
+
+    def steps(h):
+        h.mock.choose("Mode", 4)
+        before = len(list(h.mock.calls.values()))
+        h.click("Transcribe")
+        seen["calls"] = [c[1] for c in list(h.mock.calls.values())[before:]]
+        (job_dir,) = h.job_dirs()
+        seen["job"], seen["dir"] = wr.find_job(job_dir / "audio.wav"), job_dir
+        seen["cancel"] = h.mock["items"].Cancel.Enabled
+        h.workbench_hands_over()
+        h.tick()
+        seen["status"] = h.text("Status")
+
+    h.run(steps, timelines=[timeline(marks={"video": {"in": 100, "out": 599}, "audio": {"in": 100, "out": 599}}, audio=[{"clips": [{"start": 90000, "frames": 1250, "src_start": 0, "src_end": 50, "path": SONG}]}])])
+    print(seen, h.mock.launched)
+    assert not {"OpenPage", "AddRenderJob", "StartRendering", "SetRenderSettings", "SaveAsNewRenderPreset"} & set(seen["calls"])
+    assert (seen["job"].in_frame, seen["job"].out_frame, seen["job"].whole) == (90100, 90599, False)
+    assert seen["cancel"] and not seen["dir"].exists()
+
+
+def test_lyrics_job_without_a_folder_names_the_reason(tmp_path):
+    h = Harness(tmp_path)
+    seen = {}
+
+    def steps(h):
+        h.mock.choose("Mode", 4)
+        import shutil
+        shutil.rmtree(tmp_path / "wb" / "resolve_temp", ignore_errors=True)
+        seen["root"] = str(h.last)
+        h.click("Transcribe")
+        seen["s"] = h.text("Status")
+
+    h.run(steps, timelines=[timeline()])
+    print(seen)

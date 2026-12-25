@@ -51,6 +51,13 @@ def _read(code: str) -> dict:
         return {}
 
 
+def utf8_output():
+    """Redirected output on Windows uses the local code page, which has no ✓ and → (Python before 3.15)."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 def available() -> list[tuple[str, str]]:
     """[(code, native name)] of all language files, sorted by code."""
     out = []
@@ -100,16 +107,41 @@ def load(code: str = "auto") -> str:
     return code
 
 
+def decode_ini(raw: bytes) -> tuple[str, bool]:
+    """→ (text, was it UTF-8?); PowerShell and old editors also save ANSI."""
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return raw.decode("utf-16", "replace"), False
+    try:
+        return raw.decode("utf-8-sig"), True
+    except UnicodeDecodeError:
+        return raw.decode("mbcs" if sys.platform == "win32" else "cp1252", "replace"), False
+
+
+def read_ini(path, keys=str.lower):
+    """→ (ConfigParser, numbers of the lines left out, was it UTF-8?); a missing file gives an empty one."""
+    import configparser
+    try:
+        text, utf8 = decode_ini(Path(path).read_bytes())
+    except OSError:
+        text, utf8 = "", True
+    lines, bad = text.splitlines(), []
+    while True:
+        cp = configparser.ConfigParser(delimiters=("=",), interpolation=None, strict=False)
+        cp.optionxform = keys
+        try:
+            cp.read_string("\n".join(lines))
+            return cp, sorted(bad), utf8
+        except configparser.ParsingError as e:
+            found = [n for n, _ in getattr(e, "errors", [])] or [e.lineno]
+            for n in found:
+                lines[n - 1] = ""
+            bad += found
+
+
 def ini_language(ini_path) -> str:
     """[System] ui_language from the INI - read before anything else, so that even
     INI warnings appear in the chosen language."""
-    import configparser
-    cp = configparser.ConfigParser(delimiters=("=",), interpolation=None, strict=False)
-    try:
-        cp.read(ini_path, encoding="utf-8-sig")
-        return cp.get("System", "ui_language", fallback="auto").strip() or "auto"
-    except (configparser.Error, OSError, UnicodeDecodeError):
-        return "auto"
+    return read_ini(ini_path)[0].get("System", "ui_language", fallback="auto").strip() or "auto"
 
 
 def current() -> str:
@@ -133,7 +165,7 @@ def has(key: str) -> bool:
     return _lookup(key) is not None
 
 
-def T(key: str, **kw) -> str:
+def T(key: str, /, **kw) -> str:
     s = _lookup(key)
     if s is None:
         return key

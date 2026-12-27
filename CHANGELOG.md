@@ -2,7 +2,7 @@
 
 All notable changes to WhisperX Subtitle Workbench. Versioning follows [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
-## [0.10.0] – 2026-12-25
+## [0.10.0] – 2026-12-27
 
 **Updating from 0.9.0 or 0.8.1:** install the plugin again – the Workbench asks at the first start, or use *Settings → DaVinci Resolve*. Your `whisper_tool.ini` and the Python packages need no change. The four prompts of the old INI template (e.g. `Transcript of a speech in English.`) count as empty; your own prompts stay. Next to your videos there can now be files `<name>.srt.<date-time>.bak`; you can delete them. JSON files that are already saved keep their old word ends. Only from 0.8.1: if `[Menu] mode = word` is your default, a media file with a lyrics file now gives one subtitle per word; choose *Sentences* for song lines.
 

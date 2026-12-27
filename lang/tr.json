@@ -125,7 +125,15 @@
       "Daha eski bir sürümün penceresi hâlâ açık (başlık “Whisper Tool”).",
       "",
       "BAT üzerine sürüklenen dosyalar bu pencereye değil, oraya gider. Lütfen eski pencereyi kapatın."
-    ]
+    ],
+    "srt_skipped": "SRT dosyası transkribe edilmez: {name}",
+    "folder_empty": "Klasörde medya dosyası yok: {path}",
+    "same_output": "{a} ve {b} aynı dosyaya yazıyor: {name}",
+    "cancelled": "İptal edildi: {ok} başarılı",
+    "already_listed": {
+      "one": "1 dosya zaten listede – yeniden işlemek için seçip Başlat'a basın",
+      "other": "{n} dosya zaten listede – yeniden işlemek için seçip Başlat'a basın"
+    }
   },
   "status": {
     "wait": "bekliyor",
@@ -303,8 +311,8 @@
     "sw_line_gap": "Sonraki şarkı satırına mesafe",
     "sw_line_gap_unit": "saniye · 0 = kesintisiz, örn. DaVinci Resolve için",
     "sec_pause": "2 · Duraklamalar – Cümle cümle, Kelime kelime, Ham",
-    "sw_pause": "Şundan uzun bir konuşma duraklaması",
-    "sw_pause_unit": "saniye – gerçek bir duraklamadır",
+    "sw_pause": "Gerçek duraklama: en az",
+    "sw_pause_unit": "saniye",
     "pause_split": "Gerçek bir duraklamadan sonra her modda yeni bir bölüm başlar – “Cümle cümle” ve “Ham” orada bölünür.",
     "sw_smooth": "Flickerfree – örn. DaVinci Resolve için",
     "smooth_short": "Daha kısa duraklama: bölüm, bir sonraki başlayana kadar ekranda kalır.",
@@ -416,7 +424,7 @@
     "gpu": "Ekran kartı",
     "torch_cpu": "torch, CUDA'sız bir sürüm ({version})",
     "no_driver": "sürücüye veya ekran kartına ulaşılamıyor",
-    "no_gpu": "CUDA ekran kartı yok: {reason} → işlem CPU'da yapılırdı (çok yavaş)",
+    "no_gpu": "CUDA ekran kartı yok: {reason} → işlem CPU'da yapılır (çok yavaş)",
     "torch_broken": "torch yüklenemiyor: {err}"
   },
   "dnd": {
@@ -475,7 +483,15 @@
   },
   "core": {
     "ini_missing": "INI bulunamadı: {path} – varsayılanlar kullanılıyor",
-    "ini_broken": "INI hatalı ({err}) – varsayılanlar kullanılıyor",
+    "ini_lines": "INI: {lines}. satır atlandı (“=” yok veya ilk [bölüm]den önce) – diğer tüm değerler geçerli",
+    "ini_ansi": "INI UTF-8 olarak kaydedilmemiş, özel karakterler yanlış olabilir. Workbench bir sonraki kayıtta UTF-8 yazar.",
+    "no_text": "Metin algılanmadı. SRT yazılmadı, mevcut dosya kalır.",
+    "encoding_failed": "{name}: {encoding} bazı karakterleri içermiyor – UTF-8 olarak kaydedildi",
+    "write_failed": "Kaydedilemedi: {path} ({err})",
+    "write_elsewhere": "{path} yazılamıyor ({err}) – {other} olarak kaydedildi",
+    "oom_failed": "Ekran kartı belleği yetmiyor. Diğer programları kapatın veya Ayarlar → Whisper altında batch değerini düşürün.",
+    "model_download": "{name} ilk kez kullanılıyor: model indiriliyor, bu birkaç dakika sürebilir …",
+    "model_download_failed": "{name} modeli indirilemedi ({err}). İnternet bağlantısını kontrol edip yeniden Başlat’a basın.",
     "ini_unknown": "{entry} bilinmiyor – {default} kullanılıyor",
     "ini_invalid": "{entry} geçersiz – {default} kullanılıyor",
     "ffmpeg_fallback": "ffmpeg bulunamadı: {path} – {found} kullanılıyor",
@@ -504,8 +520,8 @@
     "asr_running": "Transkripsiyon yapılıyor …",
     "align_words": "Kelime zaman damgaları …",
     "lyrics_no_words": "Şarkı sözü dosyasında kelime bulunamadı",
-    "emissions": "Emisyonlar hesaplanıyor …",
-    "emissions_chunked": "Ekran kartı belleği tüm dosya için yetmiyor – emisyonlar {secs} sn'lik bölümlerde hesaplanıyor …",
+    "emissions": "Şarkı sözleri sese hizalanıyor …",
+    "emissions_chunked": "Kayıt tek geçişe sığmıyor – şarkı sözleri {secs} sn’lik bölümlerde hizalanıyor. Bazı zamanlar yanlış olabilir.",
     "json_rebuild": "SRT, {name} dosyasından yeniden oluşturuluyor",
     "line_not_aligned": "Satır {n} hizalanamadı: {text}",
     "audio_filtered": "Filtreyle yükleniyor …",
@@ -551,7 +567,8 @@
     "lyrics_clip_song": "Şarkı: {name}",
     "lyrics_clip_speed": "{name} %{pct} hızla oynuyor: zamanlar dönüştürülür. Speed ramp varsa zamanlar tutmaz.",
     "lyrics_no_clip": "Aralıktaki hiçbir ses klibinin kaynak dosyasının yanında şarkı sözü dosyası (<ad>{suffix}) yok. Kontrol edilen klipler: {n} ({names})",
-    "lyrics_none_in_range": "Şarkı sözlerinin hiçbir kelimesi render edilen aralıkta değil."
+    "lyrics_none_in_range": "Şarkı sözlerinin hiçbir kelimesi işin aralığında değil.",
+    "srt_kept": "Mevcut {name} şu adla saklandı: {kept}"
   },
   "rep": {
     "no_cues": [
@@ -579,11 +596,12 @@
     },
     "shared_title": "{a} ve {b} dosyalarının ortak hataları",
     "shared_intro": "Mavi-mor = A'da ve B'de böyle · yeşil = doğrusu bu olurdu. Başka bir beam veya model bu hataları çoğu zaman değiştirmez – burada prompt (isimler/terimler) ve değiştirmeler yardımcı olur.",
+    "sg_elsewhere": "Başka yerlerde doğru geçiyor – bu yüzden kopyalama alanında yok",
     "short_word": "Kısa kelime – başka yerlerde hiç doğru geçmediğini kontrol edin",
     "sg_wrong": "tanınan",
     "sg_right": "doğru",
     "sg_count": "adet",
-    "sg_in": "içinde",
+    "sg_in": "dosya",
     "sg_title": "Değiştirme önerileri",
     "sg_intro": "Referanstan çıkarıldı: tanınan → doğrusu. Yalnızca yanlış kelime başka yerlerde hiç doğru geçmiyorsa alın (tipik olarak isimler, terimler). Hedef: Ayarlar → Diller → Değiştirmeler.",
     "sg_multi": "Birden çok kez yanlış tanınan – {n}",
@@ -632,7 +650,7 @@
     "col_offset": "Kayma",
     "col_offset_title": "Kayma: işaretli medyan – artı = referanstan sonra, eksi = önce",
     "col_off": "> {s}",
-    "col_off_title": "Referanstan {s} fazla sapan kelimelerin oranı",
+    "col_off_title": "Referanstan {s}'den fazla sapan kelimelerin oranı",
     "col_punct": "Noktalama",
     "col_punct_title": "Sonunda noktalama işareti olan kelimeler",
     "better": "daha doğru",
@@ -642,6 +660,7 @@
     "banner_shared": "Bu hataların {n} tanesi A ve B'de ortak (bkz. “İkisinde de hata”) – A ile B arasındaki fark bunları değiştirmez.",
     "banner_a": "Referansa göre <b>{wer} hata</b> – {words} kelimeden {n} tanesi.",
     "banner_noref": "Referans olmadan rapor yalnızca A ile B'nin <b>nerede</b> farklı olduğunu gösterir – kimin haklı olduğunu değil. Bunun için düzeltilmiş bir SRT'yi referans olarak verin (5–10 dakika yeterli).",
+    "ref_offset": "Referans {val} kaymıştı (örn. zaman çizelgesinin başlangıç zaman kodu nedeniyle). Kayma çıkarıldı.",
     "ref_span": "Hata oranı yalnızca referans aralığında: {t0} – {t1} ({n} kelime).",
     "card_similarity": "kelime uyumu {a}↔ {b}",
     "card_diffs": {
@@ -731,7 +750,11 @@
     "prompt_ini": "dile göre prompt",
     "prompt_custom": "özel prompt",
     "prompt_none": "prompt yok",
-    "log_job_lyrics": "DaVinci Resolve eklentisinden: {mode} · aralıktaki ses klipleri: {n}"
+    "log_job_lyrics": "DaVinci Resolve eklentisinden: {mode} · aralıktaki ses klipleri: {n}",
+    "ask_release": [
+      "DaVinci Resolve’den gelen bir iş henüz aktarılmadı. Sonrasında yeniden yazıya dökülmesi gerekir.",
+      "Yine de devam edilsin mi?"
+    ]
   },
   "plugin": {
     "title": "WhisperX Altyazılar",
@@ -743,7 +766,7 @@
     "btn_no": "Hayır",
     "btn_ok": "Tamam",
     "btn_import_anyway": "Yine de içe aktar",
-    "ready": "Hazır. “Yazıya dök”, zaman çizelgesinin sesini render edip Workbench'e verir. Sonuç ilk boş altyazı izine yerleşir.",
+    "ready": "Hazır. “Yazıya dök”, zaman çizelgesinin sesini Workbench'e verir. Sonuç ilk boş altyazı izine yerleşir.",
     "not_installed": "Bu eklenti henüz kurulmadı. Workbench'ten kurun: Ayarlar → DaVinci Resolve → Eklentiyi kur / güncelle.",
     "no_io": "DaVinci Resolve'un bu sürümü betiklerin dosya okuyup yazmasına izin vermiyor. “Yazıya dök” için DaVinci Resolve Studio gerekir; “SRT içe aktar …” yine de çalışır.",
     "no_workbench": "Workbench şurada bulunamadı: {path}. Eklentiyi Workbench'ten yeniden kurun (Ayarlar → DaVinci Resolve).",
@@ -756,7 +779,10 @@
     "starting": "Ses hazırlanıyor …",
     "busy_render": "DaVinci Resolve şu anda başka bir işi render ediyor. Bitmesini bekleyip yeniden deneyin.",
     "rendering": "Ses render ediliyor … {pct}",
-    "render_failed": "Ses render edilemedi: {why}",
+    "render_failed": [
+      "Ses render edilemedi: {why}",
+      "Ayrıntılar: Workspace → Console."
+    ],
     "render_incomplete": "render işi %{pct} noktasında durdu",
     "render_no_wav": "Resolve başarılı olduğunu bildiriyor, ancak ses dosyası yok ya da boş: {path}",
     "err_setting": "Resolve “{key}” render ayarını kabul etmedi.",
@@ -774,10 +800,13 @@
     ],
     "hint_changes": "Yazıya dökülen aralıkta zaman çizelgesinde yapılan değişiklikler, altyazıların artık uymamasına yol açabilir.",
     "job_gone": "İş klasörü kaldırıldı – içe aktarılacak bir şey yok.",
-    "end_changed": "Ses render edildiğinden beri zaman çizelgesi değişti (bitiş karesi {old} → {new}). Altyazılar artık uymayabilir. Yine de içe aktarılsın mı?",
+    "end_changed": "İş başlatıldığından beri zaman çizelgesi değişti (bitiş karesi {old} → {new}). Altyazılar artık uymayabilir. Yine de içe aktarılsın mı?",
     "import_skipped": "İçe aktarılmadı. SRT burada kalıyor: {path}",
     "importing": "Altyazılar içe aktarılıyor …",
-    "import_failed": "İçe aktarma başarısız ({why}).",
+    "import_failed": [
+      "İçe aktarma başarısız ({why}).",
+      "Ayrıntılar: Workspace → Console."
+    ],
     "not_active": "{track} numaralı altyazı izi etkinleştirilemedi – hiçbir şey içe aktarılmadı.",
     "not_placed": "Resolve {track} numaralı altyazı izine hiçbir şey yerleştirmedi. İz kilitli mi? Ayrıntılar: Workspace → Console.",
     "placed": "Bitti: {n} altyazı, {track} numaralı “{name}” altyazı izinde.",
@@ -805,8 +834,8 @@
     "mode_sentence": "Cümle cümle",
     "mode_word": "Kelime kelime",
     "mode_raw": "Ham",
-    "waiting_do": "Orada yazıya dökün ve “DaVinci'ye aktar” düğmesine basın.",
-    "wb_queued": "Workbench: iş devralındı, başlamayı bekliyor.",
+    "waiting_do": "Workbench başlatılıyor …",
+    "wb_queued": "Workbench: iş alındı. “Başlat” ile veya çalışan dosyadan sonra başlar.",
     "wb_countdown": "Workbench: {n} sn sonra otomatik başlıyor.",
     "wb_loading": "Workbench: ses ve model yükleniyor …",
     "wb_asr": "Workbench: transkripsiyon %{pct}",
@@ -827,7 +856,17 @@
     "err_numbers": "Karakter için {chars_lo} ile {chars_hi} arasında, satır için {lines_lo} ile {lines_hi} arasında bir tam sayı gerekir.",
     "count_off": "Resolve ST{track} izine {placed} altyazı yerleştirdi, SRT'de {cues} var. Lütfen izi kontrol edin.",
     "mode_lyrics": "Şarkı sözü – satırlar",
-    "mode_lyrics_word": "Şarkı sözü – kelime kelime"
+    "mode_lyrics_word": "Şarkı sözü – kelime kelime",
+    "wb_closed": [
+      "Workbench kapatıldı veya iş listesinden çıkarıldı. Devam etmek için Workbench’i başlatın ve bu dosyayı penceresine sürükleyin:",
+      "{path}"
+    ],
+    "done_playing": "Altyazılar hazır. Oynatma durunca içe aktarma başlar.",
+    "other_project": "Altyazılar hazır. İçe aktarmak için “{name}” projesini açın.",
+    "ask_close": "Altyazılar henüz içe aktarılmadı. Kapatırsanız iş iptal edilir; SRT dosyası tüm düzeltmelerle birlikte silinir.",
+    "btn_close_anyway": "Yine de kapat",
+    "btn_keep_waiting": "Beklemeye devam et",
+    "no_copy": "Resolve daha önce içe aktarılan bir dosyayı yeniden okumaz. SRT o zamandan beri değiştiyse, Türkçe karakter içermeyen bir yola kopyalayın ve kopyayı içe aktarın."
   },
   "setup": {
     "title_install": "{app} – Kurulum",
@@ -874,7 +913,7 @@
     "py_bits": "{version} 32 bit sürüm.",
     "py_freethreaded": "{version} free-threaded derlemesi; paketlerin çoğu onun için yok.",
     "py_conda": "{version}, Anaconda veya Conda'ya ait.",
-    "py_tkinter": "{version} içinde Tkinter yok (Python yükleyicisi → Değiştir → tcl/tk and IDLE).",
+    "py_tkinter": "{version} içinde Tkinter yok (Python kurulum programı → Modify → tcl/tk and IDLE).",
     "py_venv": "{version} Python ortamı (venv) oluşturamıyor.",
     "gpu_ok": "{name} – uygun",
     "gpu_old": "{name} – eski ekran kartı: Kendi PyTorch sürümünü alır ve Hassasiyet int8 olarak ayarlanır.",
@@ -889,6 +928,7 @@
     "vcredist_missing": "Microsoft Visual C++ Runtime eksik; PyTorch buna ihtiyaç duyar.",
     "vcredist_winget": "winget ile kur (Windows izin isteyecek)",
     "disk_ok": "{free} GB boş",
+    "disk_recreate": "{free} GB boş; “Python ortamını yeniden oluştur” yaklaşık {need} GB gerektirir.",
     "scen_new": "venv klasöründe yeni bir Python ortamı oluşturulacak.",
     "scen_ok": "Her şey test edildiği gibi kurulu. Hiçbir şeyin değişmesi gerekmiyor.",
     "scen_parent": "Workbench {path} Python ortamını kullanıyor. Yükleyici onu değiştirmez; bu klasörde kendi ortamını oluşturur. Whisper_Tool.bat yenisini kullanır ve DaVinci Resolve eklentisi yeniden kurulur.",
@@ -898,8 +938,8 @@
     "broken_home_missing": "Oluşturulduğu Python ({home}) artık kurulu değil.",
     "broken_broken": "Python'u başlamıyor.",
     "scen_changes": {
-      "one": "1 paket test edilmiş birleşime uyarlanacak:",
-      "other": "{n} paket test edilmiş birleşime uyarlanacak:"
+      "one": "1 paket test edilmiş kombinasyona uyarlanacak:",
+      "other": "{n} paket test edilmiş kombinasyona uyarlanacak:"
     },
     "scen_offline": "pip kontrolü olmadan liste yalnızca constraints.txt'ye dayanır.",
     "ch_update": "Güncellenecek (daha yeni sürüm): {n}",
@@ -915,7 +955,7 @@
     "warn_foreign": "Bu paketlere başka bir program ihtiyaç duyuyorsa, sonrasında hâlâ çalışıp çalışmadığını kontrol edin.",
     "ex_desktop": "Masaüstünde kısayol",
     "ex_startmenu": "Başlat menüsü ve Ayarlar → Uygulamalar altında kayıt (oradan kaldırma)",
-    "ex_model": "Whisper modeli {model}'i şimdi indir; ilk transkripsiyon beklemeden başlar",
+    "ex_model": "{model} Whisper modelini şimdi indir; ilk transkripsiyon beklemeden başlar",
     "ex_plugin": "DaVinci Resolve eklentisini kur",
     "shortcut_update": "{app} – güncelle veya onar",
     "btn_install": "Kur",
@@ -940,8 +980,9 @@
     "run_head": "Kuruluyor …",
     "run_note": "Bilgisayarı kullanmaya devam edebilirsiniz. Kapatmayın; bu sürede bekleme moduna geçmez.",
     "cancel_title": "Kurulumu iptal et",
-    "cancel_text": "Kurulum iptal edilsin mi? install.bat'ın bir sonraki başlatılması bu adımdan devam eder.",
+    "cancel_text": "Kurulum iptal edilsin mi? install.bat bir sonraki başlatılışında bu adımdan devam eder.",
     "continue_in": "Kurulum {path} içinde devam ediyor.",
+    "unpacking": "Paketler açılıyor …",
     "progress": "{name}: {done} / {total} MB",
     "step_download": "{version} sürümünü indir",
     "step_copy": "Program dosyalarını {path} klasörüne kopyala",
@@ -956,7 +997,7 @@
     "step_verify": "Kurulumu kontrol et",
     "step_ini": "Ekran kartınız için ayarlar",
     "step_extras": "Kısayollar ve Uygulamalar kaydı",
-    "step_model": "Whisper modeli {model}'i indir",
+    "step_model": "{model} Whisper modelini indir",
     "step_plugin": "DaVinci Resolve eklentisini kur",
     "done_head": "Workbench hazır.",
     "done_update": "Güncellendi (daha yeni sürüm): {n}",
@@ -970,7 +1011,7 @@
     "done_system": "Bilgisayarınıza yeni kuruldu: {items}",
     "done_ini": "whisper_tool.ini içindeki ayar: {key} = {value}",
     "done_hint_resolve": "DaVinci Resolve: bir kez yeniden başlatın, böylece eklentinin başlattığı Workbench yeni ffmpeg'i bulur.",
-    "done_hint_model": "İlk transkripsiyon önce Whisper modeli {model}'i (yaklaşık 3 GB) indirir.",
+    "done_hint_model": "İlk transkripsiyon önce {model} Whisper modelini (yaklaşık 3 GB) indirir.",
     "done_hint_plugin": "DaVinci Resolve eklentisi: Ayarlar → DaVinci Resolve → Eklentiyi kur / güncelle.",
     "done_hint_download": "İndirilen {path} klasörüne artık gerek yok; silebilirsiniz.",
     "done_delete_old": "Kapatırken eski Python ortamını sil ({size})",
@@ -1004,7 +1045,7 @@
     "err_wrong_build": "Kurulu PyTorch ekran kartına uymuyor. “Tekrar dene”ye basın ve “Python ortamını yeniden oluştur”u seçin.",
     "gb": "{n} GB",
     "mb": "{n} MB",
-    "no_tkinter": "Bu Python'da Tkinter eksik (Python yükleyicisi → Değiştir → tcl/tk and IDLE).",
+    "no_tkinter": "Bu Python'da Tkinter eksik (Python kurulum programı → Modify → tcl/tk and IDLE).",
     "un_checking": "Workbench'e neyin ait olduğu kontrol ediliyor …",
     "un_head": "Workbench'i kaldır",
     "un_folder": "Klasör: {path}. Henüz hiçbir şey kaldırılmadı.",
@@ -1014,7 +1055,7 @@
     "un_g_program": "Workbench program dosyaları, kısayollar ve Uygulamalar kaydı – {size}",
     "un_g_program_git": "Program dosyaları kalır: klasör bir git klonu.",
     "un_g_models": "Kendi modelleriniz (models klasörü) – {size}",
-    "un_g_resolve": "Son aktarımların SRT'leri ve eklentinin pencere ayarları (resolve_temp) – {size}. Timeline'larınızdaki altyazılar kalır; WhisperX bin'indeki öğeler sonrasında çevrimdışı olur.",
+    "un_g_resolve": "Son aktarımların SRT'leri ve eklentinin pencere ayarları (resolve_temp) – {size}. Zaman çizelgelerinizdeki altyazılar kalır; medya havuzundaki WhisperX klasöründe bulunan öğeler sonrasında çevrimdışı olur.",
     "un_g_plugin": "DaVinci Resolve eklentisi – sonrasında Workspace → Scripts altında WhisperX_Subtitles bulunmaz",
     "un_g_cache": "Kullanıcı klasörünüzdeki indirilmiş modeller – {size}. Başka programlar aynı modelleri kullanabilir.",
     "un_temp": "Sormadan kaldırılır: geçici dosyalar ve günlükler – {size}",
@@ -1057,7 +1098,7 @@
       "Dosya listesi",
       "",
       "Tür:",
-      "• Konuşma – transkribe edilir",
+      "• Konuşma – yazıya dökülür",
       "• Şarkı sözü – yanında <name>.lyric.txt var, şarkı metni yalnızca zamana göre hizalanır",
       "• JSON → SRT – kaydedilmiş bir WhisperX sonucu yalnızca yeniden altyazıya dönüştürülür",
       "",
@@ -1080,7 +1121,7 @@
       "",
       "Bir dosya seçiliyse onun SRT'leri önerilir."
     ],
-    "cmp_a": "İlk sürüm, örn. standart modelle oluşturulmuş. Raporda her zaman mavi.",
+    "cmp_a": "İlk sürüm, örn. varsayılan modelle oluşturulmuş. Raporda her zaman mavi.",
     "cmp_b": [
       "İkinci sürüm, örn. ince ayarlı bir modelle veya farklı bir beam ile oluşturulmuş. Raporda her zaman mor.",
       "",
@@ -1102,7 +1143,7 @@
     "lang": [
       "Sesin dili",
       "",
-      "Otomatik: Whisper ilk 30 saniyeyi dinler ve tüm dosya için karar verir – her dosya için yeniden. Başta müzik, alkış, bir giriş veya yabancı dilde bir alıntı varsa risklidir: o zaman tüm dosya yanlış dilde transkribe edilir.",
+      "Otomatik: Whisper ilk 30 saniyeyi dinler ve tüm dosya için karar verir – her dosya için yeniden. Başta müzik, alkış, bir giriş veya yabancı dilde bir alıntı varsa risklidir: o zaman tüm dosya yanlış dilde yazıya dökülür.",
       "",
       "Sabit: daha güvenilir. Bu çalıştırmadaki tüm dosyalar için geçerlidir – karışık grupları bu yüzden dile göre ayırın.",
       "",
@@ -1157,7 +1198,8 @@
     "pmode_custom": [
       "Bu çalıştırma için özel prompt (“Varsayılan olarak kaydet” ile kalıcı).",
       "",
-      "İpuçları: sesin dilinde yazın, kısa tutun, isimleri ve terimleri altyazıda görünmeleri gerektiği gibi yazın. Prompt üslubu ve noktalamayı da etkiler."
+      "İpuçları: sesin dilinde yazın, kısa tutun, isimleri ve terimleri altyazıda görünmeleri gerektiği gibi yazın. Prompt üslubu ve noktalamayı da etkiler.",
+      "Risk: Prompt ile Whisper bütün cümleleri atlayabilir. Yalnızca nadir adlar için kullanın, ardından boşluk kontrolüne bakın."
     ],
     "pmode_none": "Prompt olmadan – karşılaştırma için ya da prompt hatalara yol açıyorsa (örn. prompt kelimeleri sessizlikte veya müzikte metin olarak çıkıyorsa).",
     "prompt_field": [
@@ -1168,13 +1210,14 @@
     "start": [
       "İşlemi başlatır: seçili dosyalar – yoksa henüz bekleyenlerin hepsi – yoksa hepsi yeniden (örn. farklı bir düzenle).",
       "",
-      "Pencere açık kaldığı sürece modeller yüklü kalır; ikinci çalıştırma yükleme süresi olmadan başlar."
+      "Pencere açık kaldığı sürece modeller yüklü kalır; ikinci çalıştırma yükleme süresi olmadan başlar.",
+      "İşlem sürerken bilgisayar bekleme moduna geçmez."
     ],
-    "cancel": "Geçerli adımdan sonra iptal eder. Çalışan bir transkripsiyon ortasında durdurulamaz.",
+    "cancel": "Geçerli batch bitince durur, genellikle birkaç saniye içinde.",
     "shutdown": [
       "Son dosyadan sonra bilgisayar kapanır. Önce bir pencere 60 saniye geri sayar; oradaki İptal bilgisayarı açık bırakır.",
       "Ana penceredeki İptal'den sonra ve listede DaVinci Resolve'dan bir iş varken kapatılmaz.",
-      "O zamana kadar bilgisayar bekleme moduna geçmez. Günlük whisper_tool_shutdown.log olarak kaydedilir."
+      "Günlük whisper_tool_shutdown.log olarak kaydedilir."
     ],
     "update_check": "Başlangıçta Workbench, yeni bir sürüm olup olmadığını GitHub'a sorar, günde en fazla bir kez. Varsa, günlükte yazar. Bu istekten başka bir şey gönderilmez.",
     "update": "GitHub'a şimdi sorar. Yeni bir sürüm varsa Workbench kapanır ve install.bat onu kurar: program dosyaları ve paketler; whisper_tool.ini korunur.",
@@ -1211,7 +1254,7 @@
       "bfloat16 – daha geniş sayı aralığıyla yarım hassasiyet, RTX 30xx ve sonrası; eski kartlarda Workbench float16 kullanır",
       "float32 – tam hassasiyet, daha yavaş, iki kat ekran kartı belleği",
       "int8_float16 – daha az ekran kartı belleği, çok az daha az doğru",
-      "int8 – CPU'da çalıştırmak için"
+      "int8 – CPU ve GTX kartlar için"
     ],
     "batch": [
       "Ekran kartında aynı anda kaç bölümün (30 sn'ye kadar) çözüleceği.",
@@ -1230,7 +1273,7 @@
       "Dezavantaj: altyazıda rakam olmaz."
     ],
     "vad_method": [
-      "VAD = ses etkinliği algılama (voice activity detection): konuşma olan yerleri bulur – yalnızca bunlar transkribe edilir. Aradaki sessizlik, müzik ve gürültü atlanır. Bu, uydurma metni önler ve zaman kazandırır.",
+      "VAD = ses etkinliği algılama (voice activity detection): konuşma olan yerleri bulur – yalnızca bunlar yazıya dökülür. Aradaki sessizlik, müzik ve gürültü atlanır. Bu, uydurma metni önler ve zaman kazandırır.",
       "",
       "pyannote – WhisperX varsayılanı. Sinirsel bölütleme modeli, konuşma sınırlarını hassas belirler, arka plan gürültüsüne dayanıklıdır.",
       "",
@@ -1260,7 +1303,7 @@
       "Cümle cümle ve kelime kelime modlarında çoğu zaman önemsiz."
     ],
     "gap_enabled": [
-      "Her transkripsiyondan sonra boşluk kontrolü: yüksek sesli ve sese benzeyen ama metin almamış yerleri arar. Tipik neden: konuşma algılama (VAD) kısık sesli konuşmayı atlar veya Whisper bir cümleyi atlar.",
+      "Her transkripsiyondan sonra boşluk kontrolü: yüksek sesli ve insan sesine benzeyen ama metin almamış yerleri arar. Tipik neden: konuşma algılama (VAD) kısık sesli konuşmayı atlar veya Whisper bir cümleyi atlar.",
       "",
       "Bir yer, seviyesi gürültü tabanının belirgin üstündeyse ve geniş bantlı gürültü (alkış, rüzgâr, trafik) yerine temel ton ve harmonikleri varsa (insan sesi) bildirilir.",
       "",
@@ -1342,12 +1385,12 @@
       "Kullanmayın: silenceremove, atempo – zaman damgalarını kaydırırlar."
     ],
     "speech_suffix": [
-      "Konuşma için altyazı dosyasının uzantısı: <name> + uzantı. Aynı adlı mevcut bir dosyanın üzerine yazılır.",
+      "Konuşma için altyazı dosyasının uzantısı: <name> + uzantı. Aynı adlı mevcut bir dosya değiştirilir; içeriği farklıysa <name>.srt.<tarih-saat>.bak olarak saklanır.",
       "",
       "Yer tutucular: {model} = kullanılan model, {lang} = dil.",
       "Örnek .{model}.srt → konusma.large-v3.srt veya konusma.whisper-large-v3-turkish-general.srt – böylece her model kendi SRT'sini alır, karşılaştırma için (dosya listesinde “Karşılaştır …”)."
     ],
-    "lyrics_input": "Medya dosyasının yanında <name> + bu uzantı varsa, transkripsiyon yerine şarkı metni hizalanır (şarkı sözü modu). Her satıra bir şarkı satırı, UTF-8.",
+    "lyrics_input": "Medya dosyasının yanında <name> + bu uzantı varsa, transkripsiyon yerine şarkı metni hizalanır (şarkı sözü modu). Her satıra bir şarkı satırı, UTF-8. Yalnızca köşeli parantezden oluşan satırlar, örneğin [Chorus], atlanır.",
     "lyrics_suffix": "Şarkı sözü altyazılarının uzantısı: <name> + uzantı.",
     "encoding": [
       "utf-8 – varsayılan, tüm güncel programlarla çalışır.",
@@ -1359,7 +1402,7 @@
       "",
       "İyi: içerik hakkında kısa bir cümle artı nadir isim ve terimlerin istenen yazımla bir listesi.",
       "Çok uzun: yalnızca son ~220 token sayılır.",
-      "Risk: sessizlikte veya müzikte prompt kelimeleri bazen metin olarak çıkar – o zaman kısaltın."
+      "Risk: Prompt ile Whisper bütün cümleleri atlayabilir. Yalnızca nadir adlar için kullanın, ardından boşluk kontrolüne bakın."
     ],
     "lang_filler": [
       "Cümle cümle ve kelime kelime modlarında çıkarılan dolgu kelimeleri – virgülle ayrılmış, büyük/küçük harf önemsiz.",
@@ -1373,7 +1416,7 @@
     "lang_abbrev": [
       "Sonraki kelimeyle birlikte kalan ve asla cümle sonu olmayan kısaltmalar, virgülle ayrılmış: “Dr. Ayşe”, “örn. dün” asla ayrılmaz – ne iki satıra ne de iki altyazıya.",
       "",
-      "Çok parçalı olanları Whisper'ın yazdığı gibi yazın. “6.” gibi sıra sayıları her zaman sonraki kelimeyle kalır (“6. Kasım”).",
+      "Çok parçalı olanları Whisper'ın yazdığı gibi yazın. “6.” gibi sıra sayıları her zaman sonraki kelimeyle kalır (“6. bölüm”).",
       "",
       "Bilerek eklenmedi: vb., vs. – genellikle cümle sonunda olurlar.",
       "Yalnızca cümle modunda."
@@ -1393,9 +1436,9 @@
       "",
       "Klasör olarak (“Klasör …”) veya doğrudan Hugging Face adı sahip/model olarak girin – o zaman ilk kullanımda indirilir (internet gerekir). Klasörde model.bin ve preprocessor_config.json bulunmalıdır; sistem kontrolü uyup uymadığını gösterir.",
       "",
-      "İki dosya arasında dil değişirse model yeniden yüklenir – grupları dile göre sıralamak zaman kazandırır."
+      "Sabit dilde model yalnızca dil değişince yeniden yüklenir. “Otomatik” seçiliyse dili varsayılan model algılar, ardından özel model yüklenir: dosya başına iki yükleme."
     ],
-    "lang_use_model": "İşaretli değilse bu dil standart modeli kullanır. Model, hassasiyet ve prompt ayarı kayıtlı kalır.",
+    "lang_use_model": "İşaretli değilse bu dil varsayılan modeli kullanır. Model, hassasiyet ve prompt ayarı kayıtlı kalır.",
     "lang_compute": "Bu dilin özel modeli için hassasiyet. “Whisper sekmesindeki gibi”, Whisper sekmesindeki ayarı kullanır; değerleri oradaki ipucu açıklar. Özel model yoksa veya kapalıysa gri.",
     "lang_no_prompt": "Bazı fine-tune modeller prompt ile daha kötü sonuç verir. İşaretliyse bu dilin özel modeli prompt almaz, ana penceredeki kendi promptunuz da dahil. Standart model ve diğer diller promptlarını korur. Özel model yoksa veya kapalıysa gri.",
     "timeout": "Dosyalar BAT üzerine sürüklendiğinde otomatik başlamaya kadar geçen saniye. Pencereye bir tıklama durdurur. 0 = asla otomatik başlatma.",
@@ -1440,7 +1483,7 @@
     "resolve_track_fast": "“WhisperX çok hızlı” saniyede 17 karakterden fazla olan altyazıları işaretler. Yalnızca cümle cümle modunda.",
     "resolve_score": "“WhisperX belirsiz” skoru düşük kelimeleri işaretler. Bu, Konuşma algılama sekmesindeki skor kontrolüdür; bir değişiklik iki yerde birden geçerli olur.",
     "resolve_close_after": "Simge durumunda Workbench modellerini yüklü tutar. Sonraki iş böylece yükleme süresi olmadan başlar.",
-    "resolve_close_plugin": "Hatasız bir içe aktarmadan sonra DaVinci Resolve'daki eklenti penceresi bu süre sonunda kapanır. Durum satırı geri sayar. “Tamam” hemen kapatır, “Yazıya dök” veya “SRT içe aktar …” geri sayımı durdurur. İşaret yoksa pencere açık kalır.",
+    "resolve_close_plugin": "Hatasız bir içe aktarmadan sonra DaVinci Resolve'daki eklenti penceresi bu süre sonunda kapanır. Durum satırı geri sayar. “Tamam” hemen kapatır, “Yazıya dök”, “SRT içe aktar …” veya değiştirilen bir seçim geri sayımı durdurur. İşaret yoksa pencere açık kalır.",
     "resolve_close_plugin_warning": "Bir uyarı, Resolve'daki altyazıların sayısının veya konumunun doğru olmadığını bildirir. İşaret yoksa pencere bu durumda açık kalır."
   }
 }

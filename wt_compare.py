@@ -26,11 +26,14 @@ TAG_RE     = re.compile(r"<[^>]+>|\{\\[^}]*\}")              # <i>, <font …>, 
 EDGE_PUNCT = "\"'“”„«»‚‘’()[]{}.,;:!?…-–—¿¡،؛؟*#"
 PUNCT_END  = ".,;:!?…؟،"
 TR_CHARS   = set("ğĞışŞİ")
+TR_SHARE   = 0.05     # share of words with such a letter; Turkish speeches: about 0.3
 CONTEXT    = 5        # words of context left/right
 MERGE_GAP  = 2        # merge differences with fewer equal words in between
 LABEL      = {"a": "A", "b": "B", "r": "Ref"}
 TIME_OFF   = 1.0      # from this many seconds a word counts as "off" in time
 TIME_RUN   = 4        # this many words in a row for a passage to be reported
+OFFSET_MIN = 5.0      # seconds from which the reference counts as shifted (start timecode, In mark)
+NAME_MAX   = 120      # characters of a report name; Windows allows about 259 for the whole path
 AUDIO_EXT  = (".mp3", ".m4a", ".aac", ".wav", ".ogg", ".opus", ".flac")
 NO_WINDOW  = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -85,7 +88,8 @@ def read_srt(path) -> tuple[list[tuple[float, float, str]], bool]:
                 if cue_text:
                     cues.append((_secs(*g[:4]), _secs(*g[4:]), cue_text))
                 break
-    return cues, any(c in TR_CHARS for _, _, t in cues for c in t)
+    words = [w for _, _, t in cues for w in t.split()]
+    return cues, sum(not TR_CHARS.isdisjoint(w) for w in words) > TR_SHARE * len(words)
 
 
 def normalize(word: str, turkish: bool) -> str:
@@ -305,9 +309,11 @@ class Report:
     word_diffs: int
     format_diffs: list
     ref_span: tuple | None = None
+    ref_offset: float = 0.0                          # seconds taken off the reference times
     err: dict = field(default_factory=dict)          # "a"/"b" → Errors
     shared: list = field(default_factory=list)       # same errors in A and B: (r1, r2, hyp_tokens)
     suggestions: list = field(default_factory=list)  # (wrong, right, count, {"A","B"})
+    correct_elsewhere: set = field(default_factory=set)   # wrong words of suggestions that are also right somewhere
     timing: dict = field(default_factory=dict)       # "ab" (A↔B), "a"/"b" (vs. reference) → Timing
     media: str | None = None                         # link for the player (relative to the report)
     media_name: str = ""
@@ -376,6 +382,22 @@ def _errors(hyp: list[Token], ref: list[Token]) -> Errors:
     return e
 
 
+def _ref_offset(hyp: list[Token], ref: list[Token]) -> float:
+    """Seconds the reference is later than the file, 0 = same times or too few equal words."""
+    if not hyp or not ref:
+        return 0.0
+    # The given times first: text alone finds the first of several choruses.
+    near = [t for t in hyp if ref[0].time - OFFSET_MIN <= t.time <= ref[-1].time + OFFSET_MIN]
+    fits = sum(abs(p.time - q.time) <= OFFSET_MIN for p, q in _equal_pairs(_opcodes(ref, near), ref, near))
+    if fits >= 0.5 * len(ref):
+        return 0.0
+    pairs = _equal_pairs(_difflib_ops(ref, hyp), ref, hyp)
+    if len(pairs) < max(5, 0.3 * len(ref)):
+        return 0.0
+    offset = statistics.median(p.time - q.time for p, q in pairs)
+    return offset if abs(offset) > OFFSET_MIN else 0.0
+
+
 def compare(path_a, path_b=None, path_ref=None, media=None, report_dir=None) -> Report:
     paths = {k: p for k, p in (("a", path_a), ("b", path_b), ("r", path_ref)) if p}
     if len(paths) < 2:
@@ -388,6 +410,11 @@ def compare(path_a, path_b=None, path_ref=None, media=None, report_dir=None) -> 
     docs = {k: Doc(k, Path(p).resolve(), tokenize(raw[k][0], turkish)) for k, p in paths.items()}
     a, b, r = docs["a"], docs.get("b"), docs.get("r")
     x, y = (a, b) if b else (a, r)
+    offset = _ref_offset(a.tokens, r.tokens) if r else 0.0
+    if offset:
+        raw["r"] = ([(s - offset, e - offset, t) for s, e, t in raw["r"][0]], raw["r"][1])
+        for t in r.tokens:
+            t.time -= offset
 
     ops = _opcodes(x.tokens, y.tokens)
     word_diffs, format_diffs = 0, []
@@ -398,7 +425,7 @@ def compare(path_a, path_b=None, path_ref=None, media=None, report_dir=None) -> 
             word_diffs += _lev([t.norm for t in x.tokens[i1:i2]], [t.norm for t in y.tokens[j1:j2]])
         else:
             word_diffs += (i2 - i1) + (j2 - j1)
-    rep = Report(a, b, r, x, y, ops, _groups(ops, x, y), word_diffs, format_diffs)
+    rep = Report(a, b, r, x, y, ops, _groups(ops, x, y), word_diffs, format_diffs, ref_offset=offset)
     if b:
         rep.timing["ab"] = _timing(_equal_pairs(ops, a.tokens, b.tokens))
 
@@ -420,6 +447,10 @@ def compare(path_a, path_b=None, path_ref=None, media=None, report_dir=None) -> 
             kb = {(i1, i2, tuple(t.norm for t in h)) for i1, i2, h, _ in rep.err["b"].blocks}
             rep.shared = [ka[k] for k in sorted(set(ka) & kb)]
         rep.suggestions = _suggestions(rep)
+        right = "|".join(" " + " ".join(t.norm for t in r.tokens[i1:i2]) + " "
+                         for e in rep.err.values() for tag, i1, i2, *_ in e.ops if tag == "equal")
+        rep.correct_elsewhere = {w for w, *_ in rep.suggestions
+                                 if f" {' '.join(normalize(p, turkish) for p in w.split())} " in right}
 
     if media:
         rep.media_name = Path(media).name
@@ -435,9 +466,9 @@ def compare(path_a, path_b=None, path_ref=None, media=None, report_dir=None) -> 
 def _verdicts(rep: Report, span_a: list[int]):
     """Who is right at each place of difference? Via the alignment A ↔ reference."""
     a, b, r = rep.a, rep.b, rep.r
-    amap = {}                                    # A index → reference index (equal words)
-    for tag, i1, i2, j1, j2 in rep.err["a"].ops:
-        if tag == "equal":
+    amap = {}                                    # A index → reference index (words with a clear counterpart)
+    for _, i1, i2, j1, j2 in rep.err["a"].ops:
+        if i2 - i1 == j2 - j1:
             for k in range(i2 - i1):
                 amap[span_a[j1 + k]] = i1 + k
     first, last = (span_a[0], span_a[-1]) if span_a else (-1, -1)
@@ -485,18 +516,27 @@ def _suggestions(rep: Report) -> list:
 
 # ─── Audio for listening ──────────────────────────────────────────────────────
 
-def make_audio_preview(media, out, ffmpeg="ffmpeg") -> Path | None:
-    """Small AAC audio track (plays in every browser – whatever the video format of the source)."""
-    media, out = Path(media), Path(out)
-    if out.exists() and out.stat().st_mtime >= media.stat().st_mtime:
-        return out
+def make_audio_preview(media, folder, ffmpeg="ffmpeg") -> Path | None:
+    """Small AAC audio track next to the report (plays in every browser – whatever the video format of the source)."""
+    media = Path(media)
+    out = Path(folder) / f"{media.name[:NAME_MAX]}{T('rep.file_suffix')}.m4a"
+    part = out.with_name(f"~{time.time_ns()}.m4a")
     try:
+        made = media.stat().st_mtime         # the track gets the time of its source: another file of this name differs
+        if out.exists() and abs(out.stat().st_mtime - made) < 3:
+            return out
         r = subprocess.run([ffmpeg, "-nostdin", "-y", "-v", "error", "-i", str(media), "-vn", "-ac", "1",
-                            "-ar", "22050", "-c:a", "aac", "-b:a", "64k", str(out)],
+                            "-ar", "22050", "-c:a", "aac", "-b:a", "64k", str(part)],
                            capture_output=True, timeout=1800, creationflags=NO_WINDOW)
-        return out if r.returncode == 0 and out.exists() else None
+        if r.returncode != 0:
+            return None
+        os.utime(part, (made, made))
+        os.replace(part, out)
+        return out
     except (OSError, subprocess.TimeoutExpired):
         return None
+    finally:
+        part.unlink(missing_ok=True)
 
 
 # ─── HTML report ──────────────────────────────────────────────────────────────
@@ -504,19 +544,20 @@ def make_audio_preview(media, out, ffmpeg="ffmpeg") -> Path | None:
 CSS = """
 :root { --bg:#fff; --fg:#1f2328; --muted:#656d76; --line:#d0d7de; --card:#f6f8fa;
   --a:#0969da; --a-bg:#ddf4ff; --b:#8250df; --b-bg:#f3e8ff; --r:#1a7f37; --r-bg:#dafbe1;
-  --bad:#cf222e; --bad-bg:#ffebe9; --fmt:#fff8c5; }
+  --bad:#cf222e; --bad-bg:#ffebe9; --fmt:#fff8c5; --on:#fff; }
 @media (prefers-color-scheme: dark) { :root { --bg:#0d1117; --fg:#e6edf3; --muted:#8d96a0; --line:#30363d; --card:#161b22;
   --a:#58a6ff; --a-bg:#0c2d6b; --b:#bc8cff; --b-bg:#3c1e70; --r:#3fb950; --r-bg:#0f3a1d;
-  --bad:#ff7b72; --bad-bg:#5a1e1e; --fmt:#3b2e0a; } }
+  --bad:#ff7b72; --bad-bg:#5a1e1e; --fmt:#3b2e0a; --on:#0d1117; } }
 * { box-sizing:border-box; }
 body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.6 "Segoe UI",system-ui,sans-serif; }
 main { max-width:1120px; margin:0 auto; padding:20px 16px 140px; }
-h1 { font-size:22px; margin:0 0 2px; } h2 { font-size:17px; margin:30px 0 8px; scroll-margin-top:60px; }
+h1 { font-size:22px; margin:0 0 2px; } h2 { font-size:17px; margin:30px 0 8px; }
+section { scroll-margin-top:60px; }
 .muted { color:var(--muted); } .small { font-size:13px; }
 nav { position:sticky; top:0; z-index:5; background:var(--bg); border-bottom:1px solid var(--line);
   padding:8px 0; margin:14px 0 0; display:flex; flex-wrap:wrap; gap:6px 14px; font-size:14px; }
 nav a { color:var(--fg); text-decoration:none; } nav a:hover { text-decoration:underline; }
-.chip { display:inline-block; min-width:30px; text-align:center; border-radius:6px; color:#fff;
+.chip { display:inline-block; min-width:30px; text-align:center; border-radius:6px; color:var(--on);
   font-weight:600; font-size:12px; padding:1px 6px; margin-right:6px; vertical-align:1px; white-space:nowrap; }
 .chip.a { background:var(--a); } .chip.b { background:var(--b); } .chip.r { background:var(--r); }
 .chip.ab { background:linear-gradient(90deg,var(--a) 50%,var(--b) 50%); }
@@ -560,12 +601,12 @@ mark { background:none; color:inherit; border-bottom:2px dotted var(--muted); }
 button.t { cursor:pointer; color:var(--fg); } button.t:hover { background:var(--card); }
 .row .s { padding:6px 10px; min-width:0; } .row .s div { padding:1px 0; }
 .vd { align-self:center; justify-self:center; font-size:12px; font-weight:650; border-radius:12px; padding:2px 10px; white-space:nowrap; }
-.vd.a { color:#fff; background:var(--a); } .vd.b { color:#fff; background:var(--b); }
+.vd.a { color:var(--on); background:var(--a); } .vd.b { color:var(--on); background:var(--b); }
 .vd.none { color:var(--fg); border:1.5px solid var(--fg); } .vd.out { color:var(--muted); border:1px solid var(--line); }
 .row.noverdict { grid-template-columns:78px 1fr; }
 details { margin-top:14px; } summary { cursor:pointer; font-weight:600; }
 footer { margin-top:40px; padding-top:10px; border-top:1px solid var(--line); }
-.full p { margin:0 0 12px; } .full .pt { font-size:12px; margin-right:6px; }
+.full p { margin:0 0 12px; } .full .pt { font-size:12px; margin-right:6px; background:none; color:var(--muted); }
 .fmtlist { columns:2 340px; font-size:14px; } .fmtlist div { break-inside:avoid; padding:2px 0; }
 table.sg { border-collapse:collapse; width:100%; font-size:14px; }
 table.sg td, table.sg th { padding:4px 10px; border-bottom:1px solid var(--line); text-align:left; }
@@ -585,6 +626,9 @@ document.querySelectorAll('[data-t]').forEach(el => el.addEventListener('click',
   if (!pl) return; pl.currentTime = Math.max(0, parseFloat(el.dataset.t) - 1.5); pl.play();
 }));
 if (pl) pl.addEventListener('error', () => { document.getElementById('plerr').hidden = false; });
+document.querySelectorAll('nav a').forEach(a => a.addEventListener('click', () => {
+  const d = document.querySelector(a.hash + ' > details:only-child'); if (d) d.open = true;
+}));
 document.querySelectorAll('.filters button').forEach(btn => btn.addEventListener('click', () => {
   const box = btn.closest('section');
   box.querySelectorAll('.filters button').forEach(b => b.classList.toggle('on', b === btn));
@@ -707,7 +751,8 @@ def _suggest_section(rep: Report) -> str:
     def table(items):
         rows = []
         for wrong, right, count, who in items:
-            warn = (f' <span class="muted" title="{T("rep.short_word")}">⚠</span>' if len(wrong) <= 3 else "")
+            why = ("rep.sg_elsewhere" if wrong in rep.correct_elsewhere else "rep.short_word" if len(wrong) <= 3 else "")
+            warn = f' <span class="muted" title="{T(why)}">⚠</span>' if why else ""
             chips = "".join(_chip(k.lower()) for k in sorted(who))
             rows.append(f'<tr><td><b>{html.escape(wrong)}</b>{warn}</td>'
                         f'<td><span class="wr">{html.escape(right)}</span></td><td>{count}×</td><td>{chips}</td></tr>')
@@ -719,10 +764,11 @@ def _suggest_section(rep: Report) -> str:
     out = (f'<section id="suggest"><h2>{T("rep.sg_title")}</h2>'
            f'<div class="muted small">{T("rep.sg_intro")}</div>')
     if multi:
-        lines = "\n".join(f"{w} = {r}" for w, r, _, _ in multi)
-        out += (f'<h3 class="small" style="margin:14px 0 4px">{T("rep.sg_multi", n=len(multi))}</h3>{table(multi)}'
-                f'<textarea id="sgtext" readonly>{html.escape(lines)}</textarea>'
-                f'<button class="copy" data-for="sgtext">{T("rep.copy_all")}</button>')
+        lines = "\n".join(f"{w} = {r}" for w, r, _, _ in multi if w not in rep.correct_elsewhere)
+        out += f'<h3 class="small" style="margin:14px 0 4px">{T("rep.sg_multi", n=len(multi))}</h3>{table(multi)}'
+        if lines:
+            out += (f'<textarea id="sgtext" readonly>{html.escape(lines)}</textarea>'
+                    f'<button class="copy" data-for="sgtext">{T("rep.copy_all")}</button>')
     else:
         out += f'<div class="small" style="margin-top:8px">{T("rep.sg_none_multi")}</div>'
     if once:
@@ -880,6 +926,9 @@ def _overview(rep: Report) -> str:
         banner = f'<div class="banner">{T("rep.banner_noref")}</div>'
     span = (f'<div class="muted small">{T("rep.ref_span", t0=fmt_time(rep.ref_span[0]), t1=fmt_time(rep.ref_span[1]), n=len(rep.r.tokens))}'
             f'</div>') if rep.ref_span else ""
+    if rep.ref_offset:
+        val = ("+" if rep.ref_offset > 0 else "−") + fmt_time(abs(rep.ref_offset))
+        span += f'<div class="muted small">{T("rep.ref_offset", val=val)}</div>'
 
     cards = ""
     if rep.b:
@@ -928,7 +977,13 @@ def write_report(rep: Report, *args) -> Path:
 
 def report_name(path_a, path_b) -> Path:
     A, B = Path(path_a), Path(path_b)
-    return A.with_name(f"{A.stem} vs {B.stem}{T('rep.file_suffix')}.html")
+    a, b = A.stem, B.stem
+    part = NAME_MAX // 4
+    if len(a) + len(b) > NAME_MAX:           # the common beginning only once, and without its middle
+        cut = re.match(r"(.*[ ._-])?", os.path.commonprefix([a, b])).end()
+        head = a[:cut] if cut <= 2 * part else a[:part] + "…" + a[cut - part:cut]
+        a, b = head + a[cut:][:part], b[cut:][:part]
+    return A.with_name(f"{a} vs {b}{T('rep.file_suffix')}.html")
 
 
 def summary(rep: Report, short: bool = False) -> str:
@@ -949,6 +1004,7 @@ def summary(rep: Report, short: bool = False) -> str:
 
 
 def main():
+    i18n.utf8_output()
     ini = Path(__file__).with_name("whisper_tool.ini")
     if not ini.exists():
         ini = ini.with_name("whisper_tool.example.ini")
@@ -977,12 +1033,9 @@ def main():
     if media and Path(media).suffix.lower() not in AUDIO_EXT:
         ffmpeg = args.ffmpeg
         if not ffmpeg:                       # like the Workbench: [System] ffmpeg_path from the INI next to it
-            import configparser
-            cp = configparser.ConfigParser(interpolation=None, strict=False)
-            cp.read(ini, encoding="utf-8-sig")
-            ffmpeg = cp.get("System", "ffmpeg_path", fallback="").strip().strip('"')
+            ffmpeg = i18n.read_ini(ini)[0].get("System", "ffmpeg_path", fallback="").strip().strip('"')
             ffmpeg = ffmpeg if ffmpeg and Path(ffmpeg).is_file() else "ffmpeg"
-        media = make_audio_preview(media, out_path.with_suffix(".m4a"), ffmpeg) or media
+        media = make_audio_preview(media, out_path.parent, ffmpeg) or media
     try:
         result = compare(fa, fb, fr, media=media, report_dir=out_path.parent)
     except (ValueError, OSError) as e:

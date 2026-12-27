@@ -16,7 +16,7 @@ left-over own jobs removed. Own code.
 
 -- >>> WX-CONFIG (template - the Workbench writes the real values here when it installs the plugin) >>>
 local WX = {
-  version   = "0.9.0",
+  version   = "0.10.0",
   workbench = nil,
   python    = nil,
   lang      = "en",
@@ -614,6 +614,18 @@ local function make_job_id()
   return os.date("%Y%m%d-%H%M%S") .. "-" .. string.format("%04d", math.random(0, 9999))
 end
 
+local function new_job(project, tl, info, a, b, whole)
+  local id = make_job_id()
+  local dir = join(TEMP, id)
+  if not make_dir(dir) then
+    error(T("err_folder", { path = dir }), 0)
+  end
+  S.job = { id = id, dir = dir, info = info, a = a, b = b, whole = whole, tl = tl, project = project,
+            project_id = api(project, "GetUniqueId"), project_name = api(project, "GetName") }
+  log("Step 3 - job folder:", dir)
+  return id, dir
+end
+
 local function start_render(project, tl)
   -- the page first: several render calls switch to Deliver on their own
   S.page = api(resolve, "GetCurrentPage")
@@ -636,13 +648,7 @@ local function start_render(project, tl)
       info.name, info.id, info.fps_text, exact_fps(info.fps), info.drop, info.start, info.start_tc, info.last,
       whole and "whole timeline" or "In/Out", a, b))
 
-  local id = make_job_id()
-  local dir = join(TEMP, id)
-  if not make_dir(dir) then
-    error(T("err_folder", { path = dir }), 0)
-  end
-  S.job = { id = id, dir = dir, info = info, a = a, b = b, whole = whole, tl = tl, project = project }
-  log("Step 3 - job folder:", dir)
+  local id, dir = new_job(project, tl, info, a, b, whole)
 
   log("Step 4 - OpenPage deliver ->", tostring(api(resolve, "OpenPage", "deliver")))
   remove_stale_presets(project)
@@ -827,7 +833,8 @@ local function delete_job_files(marker, extra)
   if marker then
     write_kv(join(job.dir, marker), "WhisperX", { { "job", job.id } })
   end
-  local names = { job.wav_name or (AUDIO_NAME .. ".wav"), "job.txt", "done.txt", "done.txt.tmp" }
+  local names = { job.wav_name or (AUDIO_NAME .. ".wav"), "job.txt", "done.txt", "done.txt.tmp",
+                  "progress.txt", "progress.txt.tmp" }
   for name in tostring(extra or ""):gmatch("[^;]+") do
     if not name:find("[/\\]") and name ~= ".." then
       names[#names + 1] = name
@@ -1185,6 +1192,9 @@ end
 M.progress_text = progress_text
 
 local function waiting_text(seconds, progress)
+  if progress and progress.state == "cancelled" and progress.reason == "closed" then
+    return T("wb_closed", { path = join(S.job.dir, S.job.wav_name) })
+  end
   return T("waiting", { time = fmt_dur(seconds) }) .. "\n" .. progress_text(progress)
       .. "\n\n" .. T("hint_changes")
 end
@@ -1217,7 +1227,7 @@ local function buttons()
       itm[id].Enabled = false
     end
   end
-  itm.Cancel.Enabled = S.state == "rendering" or S.state == "waiting" or S.state == "asking"
+  itm.Cancel.Enabled = S.state == "rendering" or S.state == "waiting"
 end
 
 local function hide_question()
@@ -1354,7 +1364,7 @@ local function saved_geometry(v)
   local x, y, w, h = tostring(v.geometry or ""):match("^(-?%d+),(-?%d+),(%d+),(%d+)$")
   x, y, w, h = tonumber(x), tonumber(y), tonumber(w), tonumber(h)
   if x and w >= 300 and h >= 200 and w <= 4000 and h <= 3000
-      and x > -200 and y > -200 and x < 8000 and y < 5000 then
+      and x > -4000 and y > -2200 and x < 8000 and y < 5000 then
     return { x, y, w, h }
   end
   return nil
@@ -1412,15 +1422,8 @@ local function fail_render(why)
   status(T("render_failed", { why = why }))
 end
 
-local function after_render(project)
-  local path, name = output_file(project)
-  local size = size_of(path)
-  log("Rendered file:", path, "| size:", tostring(size))
-  if not size or size <= 0 then
-    return fail_render(T("render_no_wav", { path = path }))
-  end
+local function to_workbench(project, path, name)
   S.job.wav_name = name
-  restore_render()
   write_job_file(project, name)
   log("Step 6 - job file written:", join(S.job.dir, "job.txt"))
   S.state = "waiting"
@@ -1429,9 +1432,34 @@ local function after_render(project)
   if launch_workbench(path) then
     status(waiting_text(0))
   else
-    S.launch_failed = path
-    status(T("launch_failed", { path = path }) .. "\n\n" .. T("hint_changes"))
+    S.launch_failed = T("launch_failed", { path = path }) .. "\n\n" .. T("hint_changes")
+    status(S.launch_failed)
   end
+end
+
+local function after_render(project)
+  local path, name = output_file(project)
+  local size = size_of(path)
+  log("Rendered file:", path, "| size:", tostring(size))
+  if not size or size <= 0 then
+    return fail_render(T("render_no_wav", { path = path }))
+  end
+  restore_render()
+  to_workbench(project, path, name)
+end
+
+-- The Workbench aligns the source files of the clips: audio.wav only names the job.
+local function start_lyrics(project, tl)
+  local info = timeline_info(tl)
+  local a, b, whole = render_range(tl, info)
+  local _, dir = new_job(project, tl, info, a, b, whole)
+  local name = AUDIO_NAME .. ".wav"
+  local path = join(dir, name)
+  local ok, why = write_kv(path, "lyrics job, no audio", {})
+  if not ok then
+    error(T("err_write", { path = path, why = tostring(why) }), 0)
+  end
+  to_workbench(project, path, name)
 end
 
 local function check_render()
@@ -1496,7 +1524,7 @@ local function import_now(project, tl)
     activate_only(tl, main)                           -- the transcript stays the visible track
   end
   end_job(nil, done.files)
-  local text = ok and (msg .. (warning and ("\n" .. warning) or "")) or (msg .. "\n" .. T("srt_kept", { path = done.srt }))
+  local text = ok and ((warning and (warning .. "\n") or "") .. msg) or (msg .. "\n" .. T("srt_kept", { path = done.srt }))
   local secs = tonumber(done.close_window) or 0
   if ok and secs > 0 and (not warning or done.close_on_warning == "1") then
     S.close_text, S.close_at = text, os.time() + secs
@@ -1516,6 +1544,14 @@ local function close_countdown()
   status(S.close_text .. "\n" .. T("closing", { n = left }), true)
 end
 
+-- Changing a field of the window keeps it open.
+local function stop_closing()
+  if S.close_at then
+    S.close_at = nil
+    status(S.close_text)
+  end
+end
+
 local function check_done()
   local job = S.job
   if not file_exists(join(job.dir, "job.txt")) then
@@ -1528,8 +1564,11 @@ local function check_done()
   end
   local done = read_kv(join(job.dir, "done.txt"))
   if not done then
-    if not S.launch_failed then
-      status(waiting_text(os.time() - (S.wait_started or os.time()), read_kv(join(job.dir, "progress.txt"))), true)
+    local progress = read_kv(join(job.dir, "progress.txt"))
+    if progress or not S.launch_failed then
+      status(waiting_text(os.time() - (S.wait_started or os.time()), progress), true)
+    else
+      status(S.launch_failed, true)
     end
     return
   end
@@ -1538,8 +1577,12 @@ local function check_done()
     return
   end
   local _, project, cur = current()
+  if job.project_id and api(project, "GetUniqueId") ~= job.project_id then
+    status(T("other_project", { name = job.project_name }), true)
+    return
+  end
   if cur and is_playing(cur) then                     -- switching pages during playback can hang Resolve
-    status(T("playing"), true)
+    status(T("done_playing"), true)
     return
   end
   S.done = done
@@ -1559,12 +1602,13 @@ local function check_done()
     log("SetCurrentTimeline", job.info.name, "->", tostring(api(project, "SetCurrentTimeline", tl)))
   end
   local last = tonumber(api(tl, "GetEndFrame"))
-  if last ~= job.info.last then
+  if last ~= job.info.last and last ~= job.accepted_end then
     log("End frame changed:", job.info.last, "->", tostring(last))
     ask(T("end_changed", { old = job.info.last, new = tostring(last) }), T("btn_import_anyway"), T("btn_no"),
       function(yes)
         if yes then
-          import_now(project, tl)
+          job.accepted_end = last                     -- the next check_done() checks playback and timeline again
+          status(T("importing"))
         else
           end_job(nil, done.files)
           status(T("import_skipped", { path = done.srt }))
@@ -1636,7 +1680,11 @@ function M.transcribe()
   set_text("Close", T("btn_close"))
   buttons()
   status(T("starting"))
-  local ok, err = pcall(start_render, project, tl)
+  local lyrics = LYRIC_MODES[S.choice_mode]
+  local ok, err = pcall(lyrics and start_lyrics or start_render, project, tl)
+  if ok and lyrics then
+    return
+  end
   if ok then
     S.state = "rendering"
     buttons()
@@ -1646,6 +1694,10 @@ function M.transcribe()
   log("Render not started:", err)
   if S.job == nil then
     S.job = { project = project, tl = tl }
+  end
+  if lyrics then
+    end_job("cancel.txt")
+    return status(T("error", { why = clean_error(err) }))
   end
   fail_render(clean_error(err))
 end
@@ -1684,6 +1736,9 @@ local function manual_import(path, lang)
   if not (project and tl) then
     return status(T("no_timeline"))
   end
+  if is_playing(tl) then
+    return status(T("playing"))
+  end
   S.state = "busy"
   buttons()
   status(T("importing"))
@@ -1697,7 +1752,10 @@ local function manual_import(path, lang)
                                      count_cues(source))
   S.state = "idle"
   buttons()
-  status(msg .. (warning and ("\n" .. warning) or ""))
+  if ok and source == path then
+    warning = (warning and (warning .. "\n") or "") .. T("no_copy")
+  end
+  status((warning and (warning .. "\n") or "") .. msg)
 end
 
 local function choose_srt(cb)
@@ -1732,6 +1790,10 @@ function M.import_click()
   end
   S.close_at = nil
   set_text("Close", T("btn_close"))
+  local _, _, tl = current()
+  if tl and is_playing(tl) then
+    return status(T("playing"))
+  end
   choose_srt(function(path)
     if not file_exists(path) then
       return status(T("file_missing", { path = path }))
@@ -1781,6 +1843,14 @@ function M.cancel()
 end
 
 function M.close()
+  if S.state == "waiting" then                        -- a second click on "Close" closes without another question
+    ask(T("ask_close"), T("btn_close_anyway"), T("btn_keep_waiting"), function(yes)
+      if yes then
+        M.close()
+      end
+    end)
+    return to_front(false)
+  end
   if S.job or S.state == "rendering" or S.state == "waiting" then
     M.cancel()
   end
@@ -1896,6 +1966,7 @@ function M.main()
       local item = list[key][(ok and tonumber(i) or 0) + 1]
       S["choice_" .. key] = item and item[1] or ""
       log("Chosen", key, "->", S["choice_" .. key] == "" and "Workbench default" or S["choice_" .. key])
+      stop_closing()
       save_settings()                                 -- kept even if Resolve is closed without "Close"
       buttons()
     end
@@ -1904,6 +1975,7 @@ function M.main()
     win.On[id][S.spin and "ValueChanged" or "TextChanged"] = function()
       if read_numbers() then
         log("Chosen characters / lines ->", S.choice_chars, S.choice_lines)
+        stop_closing()
         save_settings()
       end
     end
@@ -1914,6 +1986,7 @@ function M.main()
       S.choice_filter = checked and true or false
     end
     log("Chosen filter ->", S.choice_filter and "on" or "off")
+    stop_closing()
     save_settings()
   end
 

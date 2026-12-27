@@ -38,6 +38,7 @@ tests/test_abbreviations.py
 tests/test_balance.py
 tests/test_compare.py
 tests/test_config.py
+tests/test_dialogs.py
 tests/test_engine.py
 tests/test_gaps.py
 tests/test_i18n.py
@@ -54,6 +55,7 @@ tests/test_setup.py
 tests/test_shutdown.py
 tests/test_subtitles.py
 tests/test_texts.py
+tests/test_window.py
 tools/comments.py
 tools/manifest.py
 uninstall.bat

@@ -45,7 +45,7 @@
     "hint_drop": "Dateien oder Ordner hierher ziehen",
     "hint_bat": "Dateien auf Whisper_Tool.bat ziehen (direkt ins Fenster: Einstellungen → Allgemein)",
     "hint_dblclick": "Doppelklick zeigt das Ergebnis",
-    "options": "Einstellungen",
+    "options": "Optionen",
     "language": "Sprache",
     "mode": "Modus",
     "chars": "Zeichen",
@@ -100,7 +100,7 @@
     "finished": "Fertig: {ok} ok",
     "total": "Gesamt {time}",
     "countdown": "Automatischer Start in {n} s – Klick ins Fenster hält an",
-    "countdown_stopped": "Countdown angehalten – Einstellungen prüfen und Start drücken",
+    "countdown_stopped": "Countdown angehalten – Optionen prüfen und Start drücken",
     "open_failed": [
       "Kann nicht öffnen:",
       "{path}",
@@ -125,7 +125,15 @@
       "Es ist noch ein Fenster einer älteren Version geöffnet (Titel „Whisper Tool“).",
       "",
       "Dateien, die auf die BAT gezogen werden, landen dort und nicht in diesem Fenster. Bitte das alte Fenster schließen."
-    ]
+    ],
+    "srt_skipped": "Eine SRT wird nicht transkribiert: {name}",
+    "folder_empty": "Keine Mediendateien im Ordner: {path}",
+    "same_output": "{a} und {b} schreiben in dieselbe Datei: {name}",
+    "cancelled": "Abgebrochen: {ok} ok",
+    "already_listed": {
+      "one": "1 Datei steht schon in der Liste – für einen neuen Durchlauf markieren und „Start“ drücken",
+      "other": "{n} Dateien stehen schon in der Liste – für einen neuen Durchlauf markieren und „Start“ drücken"
+    }
   },
   "status": {
     "wait": "wartet",
@@ -339,7 +347,7 @@
     "sec_resolve_analysis": "2 · Analyse",
     "sec_resolve_analysis_info": "Prüfspuren: zusätzliche Untertitelspuren, die Stellen zum Prüfen markieren. Sie gehören nicht zu den Untertiteln. Eine Spur kommt nur dazu, wenn es etwas zu zeigen gibt. Nach dem Prüfen die Spur in Resolve löschen.",
     "sec_resolve_jobs": "3 · Jobs aus DaVinci Resolve",
-    "sec_resolve_jobs_info": "Ein Job aus DaVinci Resolve hat einen eigenen Countdown, unabhängig von dem für gezogene Dateien. Sprache, Modus, Audiofilter, Zeichen, Zeilen und Flickerfree kommen aus dem Plugin-Fenster, alle übrigen Einstellungen aus der INI. Die Einstellungen im Hauptfenster gelten für diese Jobs nicht.",
+    "sec_resolve_jobs_info": "Ein Job aus DaVinci Resolve hat einen eigenen Countdown, unabhängig von dem für gezogene Dateien. Sprache, Modus, Audiofilter, Zeichen, Zeilen und Flickerfree kommen aus dem Plugin-Fenster, alle übrigen Einstellungen aus der INI. Die Optionen im Hauptfenster gelten für diese Jobs nicht.",
     "sw_resolve_countdown": "Jobs aus DaVinci Resolve automatisch starten nach",
     "sw_resolve_countdown_unit": "Sekunden",
     "resolve_countdown": "Countdown für DaVinci-Jobs",
@@ -416,7 +424,7 @@
     "gpu": "Grafikkarte",
     "torch_cpu": "torch ist eine Version ohne CUDA ({version})",
     "no_driver": "Treiber oder Grafikkarte nicht erreichbar",
-    "no_gpu": "Keine CUDA-Grafikkarte: {reason} → es würde auf der CPU gerechnet (sehr langsam)",
+    "no_gpu": "Keine CUDA-Grafikkarte: {reason} → es wird auf der CPU gerechnet (sehr langsam)",
     "torch_broken": "torch lässt sich nicht laden: {err}"
   },
   "dnd": {
@@ -475,7 +483,15 @@
   },
   "core": {
     "ini_missing": "INI nicht gefunden: {path} – nutze Standardwerte",
-    "ini_broken": "INI fehlerhaft ({err}) – nutze Standardwerte",
+    "ini_lines": "INI: Zeile {lines} ausgelassen (kein „=“ oder vor dem ersten [Abschnitt]) – alle anderen Werte gelten",
+    "ini_ansi": "INI ist nicht als UTF-8 gespeichert, Sonderzeichen können falsch sein. Beim nächsten Speichern schreibt die Workbench UTF-8.",
+    "no_text": "Kein Text erkannt. Es wurde keine SRT geschrieben, eine vorhandene bleibt.",
+    "encoding_failed": "{name}: {encoding} kennt nicht alle Zeichen – gespeichert als UTF-8",
+    "write_failed": "Nicht gespeichert: {path} ({err})",
+    "write_elsewhere": "{path} lässt sich nicht schreiben ({err}) – gespeichert als {other}",
+    "oom_failed": "Der Grafikspeicher reicht nicht. Schließe andere Programme oder senke den Batch unter Einstellungen → Whisper.",
+    "model_download": "Erster Einsatz von {name}: Das Modell wird heruntergeladen, das kann mehrere Minuten dauern …",
+    "model_download_failed": "Modell {name} ließ sich nicht herunterladen ({err}). Prüfe die Internetverbindung und drücke noch einmal „Start“.",
     "ini_unknown": "{entry} unbekannt – nutze {default}",
     "ini_invalid": "{entry} ungültig – nutze {default}",
     "ffmpeg_fallback": "ffmpeg nicht gefunden: {path} – nutze {found}",
@@ -504,8 +520,8 @@
     "asr_running": "Transkription läuft …",
     "align_words": "Wort-Zeitstempel …",
     "lyrics_no_words": "Keine Wörter in der Lyrics-Datei gefunden",
-    "emissions": "Berechne Emissions …",
-    "emissions_chunked": "Grafikspeicher reicht nicht für die ganze Datei – berechne Emissions in Abschnitten von {secs} s …",
+    "emissions": "Richte Liedtext am Ton aus …",
+    "emissions_chunked": "Die Aufnahme passt nicht in einen Durchgang – richte den Liedtext in Abschnitten von {secs} s aus. Einzelne Zeiten können falsch sein.",
     "json_rebuild": "Baue SRT neu aus {name}",
     "line_not_aligned": "Zeile {n} nicht aligned: {text}",
     "audio_filtered": "Lade mit Filter …",
@@ -551,7 +567,8 @@
     "lyrics_clip_song": "Lied: {name}",
     "lyrics_clip_speed": "{name} läuft mit {pct} % Geschwindigkeit: Die Zeiten werden umgerechnet. Bei einer Speed-Ramp stimmen sie nicht.",
     "lyrics_no_clip": "Kein Audio-Clip im Bereich hat eine Lyrics-Datei neben seiner Quelldatei (<name>{suffix}). Geprüfte Clips: {n} ({names})",
-    "lyrics_none_in_range": "Kein Wort des Liedtexts liegt im gerenderten Bereich."
+    "lyrics_none_in_range": "Kein Wort des Liedtexts liegt im Bereich des Jobs.",
+    "srt_kept": "Vorhandene {name} gesichert als {kept}"
   },
   "rep": {
     "no_cues": [
@@ -579,6 +596,7 @@
     },
     "shared_title": "Fehler, die {a} und {b} gleich machen",
     "shared_intro": "Blau-violett = so steht es in A und in B · Grün = so wäre es richtig. Diese Fehler ändert ein anderer Beam oder ein anderes Modell oft nicht – hier helfen Prompt (Namen/Begriffe) und Ersetzungen.",
+    "sg_elsewhere": "Kommt an anderer Stelle richtig vor – steht deshalb nicht im Kopierfeld",
     "short_word": "Kurzes Wort – prüfen, ob es sonst nie richtig vorkommt",
     "sg_wrong": "erkannt",
     "sg_right": "richtig",
@@ -642,6 +660,7 @@
     "banner_shared": "Von den Fehlern machen A und B {n} gleich (siehe „Fehler in beiden“) – diese ändert der Unterschied zwischen A und B nicht.",
     "banner_a": "<b>{wer} Fehler</b> gegenüber der Referenz – {n} von {words} Wörtern.",
     "banner_noref": "Ohne Referenz zeigt der Bericht nur, <b>wo</b> sich A und B unterscheiden – nicht, wer recht hat. Dafür eine korrigierte SRT als Referenz angeben (5–10 Minuten reichen).",
+    "ref_offset": "Die Referenz war um {val} verschoben (z.B. durch den Start-Timecode der Timeline). Der Versatz ist abgezogen.",
     "ref_span": "Fehlerquote nur im Bereich der Referenz: {t0} – {t1} ({n} Wörter).",
     "card_similarity": "Wortübereinstimmung {a}↔ {b}",
     "card_diffs": {
@@ -721,7 +740,7 @@
     },
     "fast_cue": "zu schnell: {cps} Zeichen/s",
     "log_job_options": "Aus dem DaVinci-Resolve-Plugin: {lang} · {mode} · {filter} · {layout} · {smooth}",
-    "layout": "{chars} Zeichen in {lines} Zeilen",
+    "layout": "{chars} Zeichen, Zeilen: {lines}",
     "filter_on": "Audiofilter an",
     "filter_off": "Audiofilter aus",
     "smooth_on": "Flickerfree an",
@@ -731,7 +750,11 @@
     "prompt_ini": "Prompt je Sprache",
     "prompt_custom": "eigener Prompt",
     "prompt_none": "ohne Prompt",
-    "log_job_lyrics": "Aus dem DaVinci-Resolve-Plugin: {mode} · Audio-Clips im Bereich: {n}"
+    "log_job_lyrics": "Aus dem DaVinci-Resolve-Plugin: {mode} · Audio-Clips im Bereich: {n}",
+    "ask_release": [
+      "Ein Job aus DaVinci Resolve ist noch nicht übergeben. Danach geht es nur mit einer neuen Transkription weiter.",
+      "Trotzdem fortfahren?"
+    ]
   },
   "plugin": {
     "title": "WhisperX Untertitel",
@@ -743,7 +766,7 @@
     "btn_no": "Nein",
     "btn_ok": "OK",
     "btn_import_anyway": "Trotzdem importieren",
-    "ready": "Bereit. „Transkribieren“ rendert den Ton der Timeline und übergibt ihn an die Workbench. Das Ergebnis kommt auf die erste leere Untertitelspur.",
+    "ready": "Bereit. „Transkribieren“ übergibt den Ton der Timeline an die Workbench. Das Ergebnis kommt auf die erste leere Untertitelspur.",
     "not_installed": "Dieses Plugin ist noch nicht eingerichtet. Installiere es aus der Workbench: Einstellungen → DaVinci Resolve → Plugin installieren / aktualisieren.",
     "no_io": "Diese Ausgabe von DaVinci Resolve erlaubt Scripts keinen Dateizugriff. „Transkribieren“ braucht DaVinci Resolve Studio; „SRT importieren …“ funktioniert trotzdem.",
     "no_workbench": "Workbench nicht gefunden in {path}. Installiere das Plugin neu aus der Workbench (Einstellungen → DaVinci Resolve).",
@@ -756,7 +779,10 @@
     "starting": "Ton wird vorbereitet …",
     "busy_render": "DaVinci Resolve rendert gerade einen anderen Job. Warte, bis er fertig ist, und versuche es dann noch einmal.",
     "rendering": "Ton wird gerendert … {pct}",
-    "render_failed": "Der Ton konnte nicht gerendert werden: {why}",
+    "render_failed": [
+      "Der Ton konnte nicht gerendert werden: {why}",
+      "Details unter Workspace → Console."
+    ],
     "render_incomplete": "der Render-Job ist bei {pct} % stehen geblieben",
     "render_no_wav": "Resolve meldet Erfolg, aber die Audiodatei fehlt oder ist leer: {path}",
     "err_setting": "Resolve hat die Render-Einstellung „{key}“ nicht angenommen.",
@@ -774,10 +800,13 @@
     ],
     "hint_changes": "Änderungen an der Timeline im transkribierten Bereich können dazu führen, dass die Untertitel nicht mehr passen.",
     "job_gone": "Der Job-Ordner wurde entfernt – es gibt nichts zu importieren.",
-    "end_changed": "Die Timeline hat sich seit dem Rendern geändert (Endframe {old} → {new}). Die Untertitel passen eventuell nicht mehr. Trotzdem importieren?",
+    "end_changed": "Die Timeline hat sich seit dem Start des Jobs geändert (Endframe {old} → {new}). Die Untertitel passen eventuell nicht mehr. Trotzdem importieren?",
     "import_skipped": "Nicht importiert. Die SRT bleibt hier: {path}",
     "importing": "Untertitel werden importiert …",
-    "import_failed": "Import fehlgeschlagen ({why}).",
+    "import_failed": [
+      "Import fehlgeschlagen ({why}).",
+      "Details unter Workspace → Console."
+    ],
     "not_active": "Untertitelspur {track} ließ sich nicht aktivieren – es wurde nichts importiert.",
     "not_placed": "Resolve hat nichts auf Untertitelspur {track} gelegt. Ist die Spur gesperrt? Details unter Workspace → Console.",
     "placed": "Fertig: {n} Untertitel auf Untertitelspur {track} „{name}“.",
@@ -805,8 +834,8 @@
     "mode_sentence": "Satzweise",
     "mode_word": "Wort für Wort",
     "mode_raw": "Raw",
-    "waiting_do": "Dort transkribieren und „An DaVinci übergeben“ drücken.",
-    "wb_queued": "Workbench: Job übernommen, wartet auf den Start.",
+    "waiting_do": "Die Workbench startet …",
+    "wb_queued": "Workbench: Job übernommen. Er startet mit „Start“ oder nach der laufenden Datei.",
     "wb_countdown": "Workbench: automatischer Start in {n} s.",
     "wb_loading": "Workbench: Ton und Modell werden geladen …",
     "wb_asr": "Workbench: Transkription {pct} %",
@@ -827,7 +856,17 @@
     "err_numbers": "Zeichen braucht eine ganze Zahl von {chars_lo} bis {chars_hi}, Zeilen eine von {lines_lo} bis {lines_hi}.",
     "count_off": "Resolve hat {placed} Untertitel auf ST{track} gelegt, die SRT hat {cues}. Bitte die Spur prüfen.",
     "mode_lyrics": "Lyrics – Liedzeilen",
-    "mode_lyrics_word": "Lyrics – Wort für Wort"
+    "mode_lyrics_word": "Lyrics – Wort für Wort",
+    "wb_closed": [
+      "Die Workbench wurde geschlossen oder der Job aus ihrer Liste entfernt. Zum Fortsetzen die Workbench starten und diese Datei in ihr Fenster ziehen:",
+      "{path}"
+    ],
+    "done_playing": "Die Untertitel sind fertig. Der Import startet, sobald die Wiedergabe steht.",
+    "other_project": "Die Untertitel sind fertig. Zum Importieren das Projekt „{name}“ öffnen.",
+    "ask_close": "Die Untertitel sind noch nicht importiert. Beim Schließen wird der Job abgebrochen; seine SRT mit allen Korrekturen wird gelöscht.",
+    "btn_close_anyway": "Trotzdem schließen",
+    "btn_keep_waiting": "Weiter warten",
+    "no_copy": "Resolve liest eine schon importierte Datei nicht neu. Wurde die SRT danach geändert, kopiere sie in einen Pfad ohne Umlaute und importiere die Kopie."
   },
   "setup": {
     "title_install": "{app} – Installation",
@@ -874,7 +913,7 @@
     "py_bits": "{version} ist eine 32-Bit-Version.",
     "py_freethreaded": "{version} ist der Free-threaded-Build; für ihn gibt es die meisten Pakete nicht.",
     "py_conda": "{version} gehört zu Anaconda oder Conda.",
-    "py_tkinter": "{version} hat kein Tkinter (Python-Installer → Ändern → tcl/tk and IDLE).",
+    "py_tkinter": "{version} hat kein Tkinter (Python-Installer → Modify → tcl/tk and IDLE).",
     "py_venv": "{version} kann keine Python-Umgebung (venv) anlegen.",
     "gpu_ok": "{name} – geeignet",
     "gpu_old": "{name} – ältere Grafikkarte: Sie bekommt eine eigene PyTorch-Version, und die Genauigkeit wird auf int8 gestellt.",
@@ -889,6 +928,7 @@
     "vcredist_missing": "Microsoft Visual C++ Runtime fehlt; PyTorch braucht sie.",
     "vcredist_winget": "Mit winget installieren (Windows fragt nach der Erlaubnis)",
     "disk_ok": "{free} GB frei",
+    "disk_recreate": "{free} GB frei; „Python-Umgebung neu anlegen“ braucht etwa {need} GB.",
     "scen_new": "Im Ordner venv wird eine neue Python-Umgebung angelegt.",
     "scen_ok": "Alles ist wie getestet installiert. Nichts muss geändert werden.",
     "scen_parent": "Die Workbench nutzt die Python-Umgebung {path}. Der Installer ändert sie nicht; er legt in diesem Ordner eine eigene an. Whisper_Tool.bat nutzt dann die neue, und das Plugin für DaVinci Resolve wird neu installiert.",
@@ -942,6 +982,7 @@
     "cancel_title": "Installation abbrechen",
     "cancel_text": "Installation abbrechen? Der nächste Start von install.bat macht an dieser Stelle weiter.",
     "continue_in": "Die Installation geht in {path} weiter.",
+    "unpacking": "Pakete werden entpackt …",
     "progress": "{name}: {done} von {total} MB",
     "step_download": "Version {version} laden",
     "step_copy": "Programmdateien nach {path} kopieren",
@@ -1004,7 +1045,7 @@
     "err_wrong_build": "Das installierte PyTorch passt nicht zur Grafikkarte. Drücke „Erneut versuchen“ und wähle „Python-Umgebung neu anlegen“.",
     "gb": "{n} GB",
     "mb": "{n} MB",
-    "no_tkinter": "In diesem Python fehlt Tkinter (Python-Installer → Ändern → tcl/tk and IDLE).",
+    "no_tkinter": "In diesem Python fehlt Tkinter (Python-Installer → Modify → tcl/tk and IDLE).",
     "un_checking": "Es wird geprüft, was zur Workbench gehört …",
     "un_head": "Workbench entfernen",
     "un_folder": "Ordner: {path}. Noch ist nichts entfernt.",
@@ -1157,7 +1198,8 @@
     "pmode_custom": [
       "Eigener Prompt für diesen Durchlauf (mit „Als Standard speichern“ auch dauerhaft).",
       "",
-      "Tipps: in der Sprache des Audios schreiben, kurz halten, Namen und Fachbegriffe so schreiben, wie sie im Untertitel erscheinen sollen. Der Prompt beeinflusst auch Stil und Zeichensetzung."
+      "Tipps: in der Sprache des Audios schreiben, kurz halten, Namen und Fachbegriffe so schreiben, wie sie im Untertitel erscheinen sollen. Der Prompt beeinflusst auch Stil und Zeichensetzung.",
+      "Risiko: Whisper kann mit einem Prompt ganze Sätze auslassen. Nur bei seltenen Namen verwenden und danach den Lücken-Check ansehen."
     ],
     "pmode_none": "Ohne Prompt – zum Vergleich, oder wenn der Prompt Fehler verursacht (z.B. Prompt-Wörter tauchen in Stille oder Musik als Text auf).",
     "prompt_field": [
@@ -1168,13 +1210,14 @@
     "start": [
       "Startet die Verarbeitung: markierte Dateien – sonst alle noch offenen – sonst alle nochmal (z.B. mit anderem Layout).",
       "",
-      "Die Modelle bleiben geladen, solange das Fenster offen ist; der zweite Durchlauf startet ohne Ladezeit."
+      "Die Modelle bleiben geladen, solange das Fenster offen ist; der zweite Durchlauf startet ohne Ladezeit.",
+      "Während der Verarbeitung geht der Rechner nicht in den Standby."
     ],
-    "cancel": "Bricht nach dem aktuellen Schritt ab. Eine laufende Transkription kann nicht mittendrin gestoppt werden.",
+    "cancel": "Bricht nach dem laufenden Batch ab, meist nach wenigen Sekunden.",
     "shutdown": [
       "Nach der letzten Datei fährt der Rechner herunter. Vorher zählt ein Fenster 60 Sekunden herunter; Abbrechen dort lässt den Rechner an.",
       "Nicht nach Abbrechen im Hauptfenster und nicht, solange ein Job aus DaVinci Resolve in der Liste ist.",
-      "Bis dahin geht der Rechner nicht in den Standby. Das Protokoll wird als whisper_tool_shutdown.log gespeichert."
+      "Das Protokoll wird als whisper_tool_shutdown.log gespeichert."
     ],
     "update_check": "Beim Start fragt die Workbench GitHub, ob es eine neue Version gibt, höchstens einmal am Tag. Gibt es eine, steht das im Protokoll. Gesendet wird nur diese Anfrage.",
     "update": "Fragt GitHub jetzt. Bei einer neuen Version schließt sich die Workbench, und install.bat installiert sie: Programmdateien und Pakete; whisper_tool.ini bleibt.",
@@ -1211,7 +1254,7 @@
       "bfloat16 – halbe Genauigkeit mit größerem Zahlenbereich, ab RTX 30xx; auf älteren Karten nimmt die Workbench float16",
       "float32 – volle Genauigkeit, langsamer, doppelter Grafikspeicher",
       "int8_float16 – weniger Grafikspeicher, minimal ungenauer",
-      "int8 – für den Betrieb auf der CPU"
+      "int8 – für die CPU und GTX-Karten"
     ],
     "batch": [
       "Wie viele Abschnitte (bis 30 s) gleichzeitig auf der Grafikkarte dekodiert werden.",
@@ -1317,7 +1360,7 @@
       "„müssen und zwar ohne / Ende“  →  „müssen und / zwar ohne Ende“",
       "",
       "Bricht bevorzugt nach einem Komma und vermeidet Artikel oder Präpositionen am Zeilenende. Gleiche Wörter, gleiche Zeilenzahl – die Zeiten ändern sich nicht.",
-      "Nur im Satz-Modus."
+      "Nur Satzweise."
     ],
     "line_gap": [
       "Liedzeilen: Abstand zur nächsten Zeile, wenn „Lyrics: Zeile halten“ (Hauptfenster) das Ende verlängert – damit zwei Zeilen sichtbar wechseln.",
@@ -1344,12 +1387,12 @@
       "Nicht verwenden: silenceremove, atempo – sie verschieben die Zeitstempel."
     ],
     "speech_suffix": [
-      "Endung der Untertiteldatei für Reden: <name> + Endung. Eine vorhandene gleichnamige Datei wird überschrieben.",
+      "Endung der Untertiteldatei für Reden: <name> + Endung. Eine vorhandene gleichnamige Datei wird ersetzt; weicht sie ab, bleibt sie als <name>.srt.<Datum-Zeit>.bak erhalten.",
       "",
       "Platzhalter: {model} = verwendetes Modell, {lang} = Sprache.",
       "Beispiel .{model}.srt → rede.large-v3.srt bzw. rede.whisper-large-v3-turkish-general.srt – so bekommt jedes Modell seine eigene SRT, zum Vergleichen („Vergleichen …“ in der Dateiliste)."
     ],
-    "lyrics_input": "Liegt <name> + diese Endung neben der Mediendatei, wird statt transkribiert der Liedtext ausgerichtet (Lyrics-Modus). Eine Liedzeile pro Zeile, UTF-8.",
+    "lyrics_input": "Liegt <name> + diese Endung neben der Mediendatei, wird statt transkribiert der Liedtext ausgerichtet (Lyrics-Modus). Eine Liedzeile pro Zeile, UTF-8. Zeilen nur aus eckigen Klammern wie [Chorus] werden ausgelassen.",
     "lyrics_suffix": "Endung der Lyrics-Untertitel: <name> + Endung.",
     "encoding": [
       "utf-8 – Standard, funktioniert mit allen aktuellen Programmen.",
@@ -1361,7 +1404,7 @@
       "",
       "Gut: ein kurzer Satz zum Inhalt plus eine Liste seltener Namen und Begriffe in der gewünschten Schreibweise.",
       "Zu lang: Es zählen nur die letzten ca. 220 Tokens.",
-      "Risiko: In Stille oder Musik tauchen Prompt-Wörter manchmal als Text auf – dann kürzen."
+      "Risiko: Whisper kann mit einem Prompt ganze Sätze auslassen. Nur bei seltenen Namen verwenden und danach den Lücken-Check ansehen."
     ],
     "lang_filler": [
       "Füllwörter, die in Satzweise und Wort-für-Wort entfernt werden – kommagetrennt, Groß-/Kleinschreibung egal.",
@@ -1378,7 +1421,7 @@
       "Mehrteilige so schreiben, wie Whisper sie ausgibt („z. B.“ und „z.B.“ sind verschiedene Wörter). Ordnungszahlen wie „6.“ bleiben immer beim folgenden Wort („6. November“).",
       "",
       "Bewusst nicht enthalten: usw., etc. – sie stehen oft am Satzende.",
-      "Nur im Satz-Modus."
+      "Nur Satzweise."
     ],
     "lang_repl": [
       "Korrekturen für wiederkehrende Fehlerkennungen, eine pro Zeile:",
@@ -1395,7 +1438,7 @@
       "",
       "Eintragen als Ordner („Ordner …“) oder direkt als Hugging-Face-Name besitzer/modell – dann wird es beim ersten Einsatz heruntergeladen (Internet nötig). Im Ordner müssen model.bin und preprocessor_config.json liegen; die Systemprüfung zeigt, ob es passt.",
       "",
-      "Wechselt die Sprache zwischen zwei Dateien, wird das Modell neu geladen – Stapel nach Sprache sortieren spart Zeit."
+      "Bei fester Sprache wird nur beim Sprachwechsel ein Modell neu geladen. Bei „Automatisch“ erkennt das Standardmodell die Sprache, danach wird das eigene Modell geladen: zwei Ladevorgänge je Datei."
     ],
     "lang_use_model": "Ohne Häkchen nimmt diese Sprache das Standardmodell. Modell, Genauigkeit und Prompt-Einstellung bleiben gespeichert.",
     "lang_compute": "Genauigkeit für das eigene Modell dieser Sprache. „wie unter Whisper“ nimmt die Einstellung vom Reiter Whisper; dort erklärt der Tooltip die Werte. Ausgegraut ohne eigenes Modell oder wenn es aus ist.",
@@ -1442,7 +1485,7 @@
     "resolve_track_fast": "„WhisperX zu schnell“ markiert Untertitel mit mehr als 17 Zeichen pro Sekunde. Nur im Modus Satzweise.",
     "resolve_score": "„WhisperX unsicher“ markiert Wörter mit niedrigem Score. Das ist der Score-Check aus dem Reiter Spracherkennung; eine Änderung gilt an beiden Stellen.",
     "resolve_close_after": "Minimiert behält die Workbench ihre Modelle. Der nächste Job startet dann ohne Ladezeit.",
-    "resolve_close_plugin": "Nach einer Übernahme ohne Fehler schließt das Plugin-Fenster in DaVinci Resolve nach dieser Zeit. Die Statuszeile zählt herunter. „OK“ schließt sofort, „Transkribieren“ oder „SRT importieren …“ hält den Countdown an. Ohne Häkchen bleibt das Fenster offen.",
+    "resolve_close_plugin": "Nach einer Übernahme ohne Fehler schließt das Plugin-Fenster in DaVinci Resolve nach dieser Zeit. Die Statuszeile zählt herunter. „OK“ schließt sofort, „Transkribieren“, „SRT importieren …“ oder eine geänderte Auswahl hält den Countdown an. Ohne Häkchen bleibt das Fenster offen.",
     "resolve_close_plugin_warning": "Eine Warnung meldet, dass Anzahl oder Lage der Untertitel in Resolve nicht stimmt. Ohne Häkchen bleibt das Fenster dann offen."
   }
 }

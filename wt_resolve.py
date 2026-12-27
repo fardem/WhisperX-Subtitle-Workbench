@@ -298,10 +298,6 @@ def shift_srt(text: str, seconds: float) -> tuple[str, int, float | None]:
     return "".join(out), cues, first
 
 
-def first_cue_start(text: str) -> float | None:
-    return shift_srt(text, 0)[2]
-
-
 def read_srt_cues(text: str) -> list[tuple[float, float, list[str]]]:
     """SRT text → [(start, end, [lines])]; numbers and empty lines are dropped."""
     cues, cur = [], None
@@ -432,6 +428,10 @@ def hand_over(job: ResolveJob, srt, lang: str, encoding: str = "utf-8", last_dir
         text = srt.read_text(encoding="utf-8-sig")
     except FileNotFoundError:
         raise ResolveError(T("resolve.err_no_srt", path=srt)) from None
+    except UnicodeDecodeError:
+        text = srt.read_text(encoding=encoding, errors="replace")
+    if not encoding.lower().startswith("utf-8"):
+        encoding = "utf-8"                    # Resolve reads SRTs as UTF-8
     offset = srt_offset_seconds(job)
     shifted, cues, first = shift_srt(text, offset)
     if not cues:
@@ -470,8 +470,8 @@ def hand_over(job: ResolveJob, srt, lang: str, encoding: str = "utf-8", last_dir
 
 def cleanup_jobs(temp_dir=None, max_age_hours: float = JOB_MAX_AGE_H, now: float | None = None) -> int:
     """
-    Remove job folders that are no longer needed: cancelled, imported, empty or older than
-    max_age_hours (e.g. Resolve crashed while waiting). The SRTs of the last hand-overs stay.
+    Remove job folders that are no longer needed: cancelled, imported, empty for an hour (a new one is
+    empty until the render starts) or older than max_age_hours. The SRTs of the last hand-overs stay.
     """
     temp_dir = Path(temp_dir) if temp_dir else TEMP_DIR
     if not temp_dir.is_dir():
@@ -487,7 +487,8 @@ def cleanup_jobs(temp_dir=None, max_age_hours: float = JOB_MAX_AGE_H, now: float
         except OSError:
             continue
         names = {f.name for f in files}
-        if not files or CANCEL_FILE in names or IMPORTED_FILE in names or now - newest > max_age_hours * 3600:
+        limit = max_age_hours if files else 1
+        if CANCEL_FILE in names or IMPORTED_FILE in names or now - newest > limit * 3600:
             shutil.rmtree(d, ignore_errors=True)
             removed += not d.exists()
     return removed

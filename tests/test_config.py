@@ -5,6 +5,7 @@ import shutil
 import pytest
 
 import wt_core as core
+import wt_i18n as i18n
 from helpers import ROOT
 
 EXAMPLE = ROOT / "whisper_tool.example.ini"
@@ -206,3 +207,57 @@ def test_update_check_is_on_without_its_key(tmp_path):
     ini.write_text("[System]\nupdate_check = 0\n", encoding="utf-8")
     assert core.Config(ini).update_check is False
     assert core.Config(EXAMPLE).update_check is True
+
+
+# ── Damaged files ─────────────────────────────────────────────────────────────
+
+def ini(tmp_path, text, encoding="utf-8"):
+    path = tmp_path / "x.ini"
+    path.write_bytes(text.encode(encoding))
+    return path
+
+
+def test_lines_without_a_value_are_left_out_and_named(tmp_path):
+    path = ini(tmp_path, "[Whisper]\nmodel = medium\nbeam_size 5\n[Layout]\ndefault_lines = 2\n"
+                         "[Replacements]\na b\nOpen AI = OpenAI\n")
+    cfg = core.Config(path)
+    assert cfg.model == "medium" and cfg.default_lines == 2 and "3, 7" in not_ffmpeg(cfg.warnings)[0]
+    assert core.read_section_raw(path, "Replacements") == [("Open AI", "OpenAI")]
+
+
+def test_lines_before_the_first_section_are_left_out(tmp_path):
+    cfg = core.Config(ini(tmp_path, "model = tiny\nx\n[Whisper]\nmodel = medium\n"))
+    assert cfg.model == "medium" and "1, 2" in not_ffmpeg(cfg.warnings)[0]
+
+
+@pytest.mark.parametrize("encoding", ["cp1252", "utf-16"])
+def test_other_encodings_are_read_and_saved_as_utf8(tmp_path, encoding):
+    path = ini(tmp_path, "[System]\nui_language = tr\n[Whisper]\nmodel = medium\n[Prompt]\nde = Müller\n", encoding)
+    cfg = core.Config(path)
+    assert cfg.model == "medium" and cfg.prompt("de") == "Müller" and i18n.ini_language(path) == "tr"
+    assert len(not_ffmpeg(cfg.warnings)) == 1
+    core.save_ini(path, {("Whisper", "beam_size"): "3"})
+    cfg = core.Config(path)
+    assert cfg.beam_size == 3 and cfg.prompt("de") == "Müller" and not_ffmpeg(cfg.warnings) == []
+
+
+def test_zero_lines_count_as_one(tmp_path):
+    assert core.Config(ini(tmp_path, "[Layout]\ndefault_lines = 0\n")).layout().max_lines == 1
+
+
+def test_unknown_encoding_gives_a_warning_and_utf8(tmp_path):
+    cfg = core.Config(ini(tmp_path, "[Output]\nencoding = utf8x\n"))
+    assert cfg.encoding == "utf-8" and len(not_ffmpeg(cfg.warnings)) == 1
+
+
+# ── Prompts ───────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("lang, text", [
+    ("de", "Transkript einer Rede auf Deutsch."), ("en", "Transcript of a speech in English."),
+    ("tr", "Türkçe bir konuşmanın dökümü."), ("ar", "تفريغ نصي لخطاب باللغة العربية.")])
+def test_a_prompt_of_the_old_template_counts_as_empty(tmp_path, lang, text):
+    assert core.Config(EXAMPLE).rules(lang).prompt == ""
+    cfg = core.Config(ini(tmp_path, f"[Menu]\ncustom_prompt = {text}\n[Prompt]\n{lang} = {text}\n"))
+    assert cfg.rules(lang).prompt == "" == cfg.custom_prompt
+    for own in (f"{text} Merkel.", "Merkel, Scholz."):
+        assert core.Config(ini(tmp_path, f"[Prompt]\n{lang} = {own}\n")).rules(lang).prompt == own

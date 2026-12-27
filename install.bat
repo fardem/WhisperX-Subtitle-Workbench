@@ -131,7 +131,7 @@ set "T_ASK_PY=Python 3.13 jetzt mit winget installieren, ohne Administratorrecht
 set "T_AGAIN=Python ist installiert, wird aber noch nicht gefunden. Schließe dieses Fenster und starte install.bat erneut."
 set "T_MANUAL=Die Download-Seite von Python öffnet sich. Lade Python 3.13 (Windows installer, 64-bit), installiere es und starte install.bat erneut."
 set "T_NOTK1=Diesem Python fehlt Tkinter, das die Workbench für ihre Fenster braucht:"
-set "T_NOTK2=Python-Installer - Ändern - Häkchen bei tcl/tk and IDLE setzen, dann install.bat erneut starten."
+set "T_NOTK2=Python-Installer - Modify - Häkchen bei tcl/tk and IDLE setzen, dann install.bat erneut starten."
 exit /b 0
 :texts_tr
 set "T_YN=EH"
@@ -144,5 +144,5 @@ set "T_ASK_PY=Python 3.13 şimdi winget ile, yönetici hakları olmadan kurulsun
 set "T_AGAIN=Python kuruldu ancak henüz bulunamıyor. Bu pencereyi kapatın ve install.bat'ı yeniden başlatın."
 set "T_MANUAL=Python indirme sayfası açılıyor. Python 3.13'ü (Windows installer, 64-bit) indirin, kurun ve install.bat'ı yeniden başlatın."
 set "T_NOTK1=Bu Python'da Workbench'in pencereleri için gereken Tkinter yok:"
-set "T_NOTK2=Python yükleyicisi - Değiştir - tcl/tk and IDLE işaretleyin, ardından install.bat'ı yeniden başlatın."
+set "T_NOTK2=Python kurulum programı - Modify - tcl/tk and IDLE işaretleyin, ardından install.bat'ı yeniden başlatın."
 exit /b 0

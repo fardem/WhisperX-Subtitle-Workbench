@@ -1,6 +1,9 @@
 """Test helpers: hand-made WhisperX results and SRT files."""
 
+import time
 from pathlib import Path
+
+import pytest
 
 import wt_core
 
@@ -27,3 +30,17 @@ def write_srt(path: Path, cues) -> Path:
     """cues = [(start, end, text)] → SRT file."""
     wt_core.write_srt(path, [(s, e, [t]) for s, e, t in cues])
     return path
+
+
+def open_window(make):
+    """make() with a new Tk; on Windows reading init.tcl fails now and then, so it is tried again."""
+    from tkinter import TclError
+    for attempt in range(5):
+        try:
+            return make()
+        except TclError as e:
+            if "display" in str(e):
+                pytest.skip(f"no display: {e}")
+            if attempt == 4:
+                raise
+            time.sleep(0.2)
